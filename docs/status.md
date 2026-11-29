@@ -7,7 +7,7 @@ Update this file when a test runs. Every number has a date and a testbed.
 | Part | State |
 |---|---|
 | Hub + dashboard | works with the simulator: 2 testbeds at once, HEVC decode, photos, mic, motion, button action; `uv run pytest` passes |
-| AuraBridge app | **unbuilt.** Written against SDK 1.1.0 from Meta's samples; first Xcode build pending |
+| AuraBridge app | builds (Xcode 26.4) and runs on testbed L since 2026-11-29; changes after commit 8c54c95 are unbuilt |
 | Video path | changed from "phone decodes + sends JPEG" (measured below) to "phone forwards HEVC, hub decodes" (unmeasured, T10) |
 
 ## Measured

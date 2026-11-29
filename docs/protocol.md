@@ -28,13 +28,13 @@ The first message must be `hello`, or the hub closes the socket.
 | type | Fields |
 |---|---|
 | `hello` | `protocol`, `phone_id` (stable per install), `name` (testbed name) |
-| `status` | every 2 s and after each change: `session`, `stream`, `resolution`, `fps`, `mic`, `photo_pending`, `glasses{available,name,link,battery,charging,thermal,worn}`, `handset{battery,charging,low_power,app}`, `sensors{motion,inputs,motion_linked,inputs_linked,motion_samples}` |
+| `status` | every 2 s and after each change: `name`, `registered`, `session`, `stream`, `resolution`, `fps`, `mic`, `photo_pending`, `video_bytes_sent`, `glasses{available,name,link,battery,charging,thermal,worn}`, `handset{battery,charging,low_power,app}`, `sensors{motion,inputs,motion_linked,inputs_linked,motion_samples}` |
 | `photo_started` | `one_shot`: true if the stream was off |
 | `photo` | `bytes`, `width`, `height`, `one_shot`, `elapsed_ms` (request to arrival) |
 | `photo_error`, `error` | `message` |
 | `capability` | `name` (`motion`/`inputs`), `result`, `detail` |
 | `motion` | `accel`, `gyro`, `mag`, `q` [x,y,z,w], each only if the glasses send it; `source`, `t_ms` |
-| `input` | `event`, `capture_short_press` |
+| `input` | `event`, `capture_short_press`; for capture events also `kind`, `press`, `source` |
 | `pong` | `hub_ms` (copied from `ping`), `phone_ms` (phone clock when answering) |
 
 ## Hub → phone commands

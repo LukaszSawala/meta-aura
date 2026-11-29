@@ -21,7 +21,10 @@ enum MicrophoneError: LocalizedError {
 @MainActor
 final class Microphone {
   private let engine = AVAudioEngine()
+  private var observers: [NSObjectProtocol] = []
   private(set) var isRunning = false
+  /// iOS stopped the engine (route change or interruption); the argument says which.
+  var onStop: ((String) -> Void)?
 
   /// Call while the app is in the foreground (the prompt cannot appear in the background).
   static func requestPermission() async {
@@ -63,10 +66,35 @@ final class Microphone {
       throw MicrophoneError.audioSession(Self.describe(error))
     }
     isRunning = true
+    watchForStops()
+  }
+
+  /// iOS stops the engine on a route or sample-rate change and on interruptions, without an error.
+  private func watchForStops() {
+    let center = NotificationCenter.default
+    observers = [
+      center.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
+        MainActor.assumeIsolated { self?.stopped(because: "the audio route changed") }
+      },
+      center.addObserver(forName: AVAudioSession.interruptionNotification, object: nil, queue: .main) {
+        [weak self] note in
+        let type = note.userInfo?[AVAudioSessionInterruptionTypeKey] as? UInt
+        guard type == AVAudioSession.InterruptionType.began.rawValue else { return }
+        MainActor.assumeIsolated { self?.stopped(because: "iOS interrupted audio (call, Siri or another app)") }
+      },
+    ]
+  }
+
+  private func stopped(because reason: String) {
+    guard isRunning else { return }
+    stop()
+    onStop?(reason)
   }
 
   func stop() {
     guard isRunning else { return }
+    observers.forEach { NotificationCenter.default.removeObserver($0) }
+    observers = []
     engine.stop()
     engine.inputNode.removeTap(onBus: 0)
     try? AVAudioSession.sharedInstance().setActive(false, options: .notifyOthersOnDeactivation)

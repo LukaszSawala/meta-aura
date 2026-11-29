@@ -36,6 +36,11 @@ Each entry: the choice, the evidence, and what would reverse it.
 - `ios/project.yml` is the source; the `.xcodeproj` is not committed.
 - Avoids project-file merge conflicts and the "file not in project" failure hit on 2026-11-29.
 
-## D7 No video on the phone
+## D7 One owner per camera stream
+
+- `Bridge.streamOwner` is `user` or `photo`. A photo stops only a stream it started; a session end clears ownership.
+- Evidence: a code review on 2026-11-29 found a one-shot photo could stop a user's stream, and a failed photo could start the camera later.
+
+## D8 No video on the phone
 
 - The phone screen is meant to be off (T5). The dashboard shows the video.

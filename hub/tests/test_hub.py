@@ -91,3 +91,22 @@ async def test_clock_offset_corrects_network_latency(client):
     stats = json.loads(state.data)["phones"][0]["stats"]
     # Without the correction this would read ~5000 ms; what remains is bounded by half the round trip.
     assert abs(stats["network_ms"]) <= stats["rtt_ms"] / 2 + 20
+
+
+async def test_recording_uses_the_audio_rate(client, tmp_path):
+    import wave
+
+    phone_ws = await client.ws_connect("/phone")
+    await hello(phone_ws)
+    dash = await client.ws_connect("/ui")
+    await dash.send_str("not json")  # must not close the dashboard
+    await dash.send_str(json.dumps({"hub": "record", "phone": "p1", "on": True}))
+    await asyncio.sleep(0.1)
+    await phone_ws.send_bytes(protocol.pack(Kind.AUDIO, protocol.audio_payload(8000, b"\x00\x01" * 8000)))
+    await asyncio.sleep(0.1)
+    await dash.send_str(json.dumps({"hub": "record", "phone": "p1", "on": False}))
+    await asyncio.sleep(0.1)
+    (path,) = (tmp_path / "audio").glob("*.wav")
+    with wave.open(str(path)) as recording:
+        assert recording.getframerate() == 8000 and recording.getnframes() == 8000
+    assert not dash.closed

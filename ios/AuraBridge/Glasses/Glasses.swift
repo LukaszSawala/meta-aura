@@ -25,6 +25,7 @@ final class Glasses {
   @ObservationIgnored private let selector: AutoDeviceSelector
   @ObservationIgnored private(set) var session: DeviceSession?
   @ObservationIgnored private var camera: MWDATCamera.Camera?
+  @ObservationIgnored private var isStartingStream = false
   @ObservationIgnored private let sessionTokens = ListenerTokenBag()
   @ObservationIgnored private let streamTokens = ListenerTokenBag()
   @ObservationIgnored private var monitors: [Task<Void, Never>] = []
@@ -57,6 +58,8 @@ final class Glasses {
 
   var isStreaming: Bool { streamState == .streaming }
   var hasStream: Bool { streamState != .stopped }
+  /// A stream exists or is being set up (the permission check can take minutes).
+  var streamActive: Bool { hasStream || isStartingStream }
   var isSessionStarted: Bool { sessionState == .started }
   var hasSession: Bool { session != nil }
 
@@ -114,8 +117,14 @@ final class Glasses {
 
   // MARK: Stream
 
-  func startStream() async {
-    guard isSessionStarted, camera == nil else { return }
+  /// `isWanted` is checked again after the permission step, so a stop sent meanwhile wins.
+  func startStream(isWanted: () -> Bool) async {
+    guard isSessionStarted, camera == nil, !isStartingStream else { return }
+    isStartingStream = true
+    defer {
+      isStartingStream = false
+      onChange?()
+    }
     do {
       if try await wearables.checkPermissionStatus(.camera) != .granted {
         // Opens the Meta AI app once; the phone must be unlocked for this.
@@ -128,7 +137,7 @@ final class Glasses {
       onError?(error.localizedDescription)
       return
     }
-    guard let session, isSessionStarted, camera == nil else { return }
+    guard isWanted(), let session, isSessionStarted, camera == nil else { return }
 
     let config = StreamConfiguration(videoCodec: VideoCodec.hvc1, resolution: resolution, frameRate: frameRate)
     do {

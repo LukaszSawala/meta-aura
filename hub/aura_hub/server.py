@@ -25,6 +25,14 @@ HISTORY_EVERY_S = 30
 CLOCK_SYNC_EVERY_S = 5
 
 
+def spawn(coro) -> asyncio.Task:
+    """Background task whose exception is logged instead of silently dropped."""
+    task = asyncio.ensure_future(coro)
+    task.add_done_callback(lambda t: t.cancelled() or t.exception() is None or log.error(
+        "background task failed", exc_info=t.exception()))
+    return task
+
+
 class Dashboard:
     """One browser tab. Previews are latest-wins so a slow tab never lags behind."""
 
@@ -73,9 +81,10 @@ class Phone:
         self.status: dict = {}
         self.status_at = 0.0
         self.photo_meta: dict | None = None
+        self.record_requested = False  # the WAV opens on the first audio packet, at its real rate
         self.recording = None
         self.recording_path: Path | None = None
-        self.audio_rate = 16000
+        self.recording_rate: int | None = None
         self.history: deque[dict] = deque(maxlen=2000)
         self.history_at = 0.0
         self.video = VideoPipeline(self._on_preview, preview_fps=hub.settings["preview_fps"])
@@ -84,7 +93,7 @@ class Phone:
         # Phone clock minus hub clock, from the ping with the lowest round trip of the last 10.
         self.clock_samples: deque[tuple[float, float]] = deque(maxlen=10)
         self.clock_offset_ms: float | None = None
-        self.clock_task = asyncio.ensure_future(self._sync_clock())
+        self.clock_task = spawn(self._sync_clock())
         self._bytes = 0
         self._decoded_mark = 0
         self._window_start = time.monotonic()
@@ -109,11 +118,15 @@ class Phone:
     def summary(self) -> dict:
         age = round(time.time() - self.status_at, 1) if self.status_at else None
         return {"id": self.id, "name": self.name, "address": self.address, "status_age_s": age,
-                "stats": self.stats, "recording": self.recording is not None}
+                "stats": self.stats, "recording": self.record_requested}
 
     async def send(self, command: dict) -> None:
-        if not self.ws.closed:
+        if self.ws.closed:
+            return
+        try:
             await self.ws.send_str(json.dumps(command))
+        except ConnectionError as exc:  # socket closing; its handler cleans up
+            log.warning("%s: could not send %s (%s)", self.name, command.get("cmd"), exc)
 
     async def _sync_clock(self) -> None:
         while not self.ws.closed:
@@ -152,7 +165,7 @@ class Phone:
         elif kind == "input":
             self.hub.note(f"{self.name}: input {event.get('event')}")
             if event.get("capture_short_press"):
-                asyncio.ensure_future(self.hub.run_button_action(self))
+                spawn(self.hub.run_button_action(self))
         self.hub.to_dashboards({**event, "phone": self.id})
 
     def on_binary(self, data: bytes) -> None:
@@ -168,8 +181,13 @@ class Phone:
         elif packet.kind == Kind.PHOTO:
             self._save_photo(packet.payload)
         elif packet.kind == Kind.AUDIO:
-            self.audio_rate, pcm = protocol.parse_audio(packet.payload)
-            if self.recording is not None:
+            rate, pcm = protocol.parse_audio(packet.payload)
+            if self.record_requested:
+                if rate != self.recording_rate:
+                    self._close_recording()
+                    self.recording, self.recording_path = self.hub.store.open_recording(self.id, rate)
+                    self.recording_rate = rate
+                    self.hub.note(f"{self.name}: recording mic to {self.recording_path.name} at {rate} Hz")
                 self.recording.writeframes(pcm)
             self.hub.to_viewers(self.id, data)
 
@@ -192,12 +210,17 @@ class Phone:
         self.hub.to_dashboards({"type": "history_point", "phone": self.id, "point": point})
 
     def set_recording(self, on: bool) -> None:
+        self.record_requested = on
         if on and self.recording is None:
-            self.recording, self.recording_path = self.hub.store.open_recording(self.id, self.audio_rate)
-            self.hub.note(f"{self.name}: recording mic to {self.recording_path.name}")
-        elif not on and self.recording is not None:
+            self.hub.note(f"{self.name}: recording starts with the next mic audio")
+        if not on:
+            self._close_recording()
+
+    def _close_recording(self) -> None:
+        if self.recording is not None:
             self.recording.close()
             self.recording = None
+            self.recording_rate = None
             self.hub.note(f"{self.name}: saved {self.recording_path.name}")
 
     def close(self) -> None:
@@ -261,10 +284,13 @@ class Hub:
         await phone.send({"cmd": "status"})
         try:
             async for message in ws:
-                if message.type == WSMsgType.TEXT:
-                    phone.on_text(json.loads(message.data))
-                elif message.type == WSMsgType.BINARY:
-                    phone.on_binary(message.data)
+                try:
+                    if message.type == WSMsgType.TEXT:
+                        phone.on_text(json.loads(message.data))
+                    elif message.type == WSMsgType.BINARY:
+                        phone.on_binary(message.data)
+                except Exception:  # one bad message must not drop the phone
+                    log.exception("%s: bad message", phone.name)
         finally:
             if self.phones.get(phone_id) is phone:
                 del self.phones[phone_id]
@@ -300,8 +326,12 @@ class Hub:
                 dashboard.send(json.dumps({**phone.status, "phone": phone.id}))
         try:
             async for message in ws:
-                if message.type == WSMsgType.TEXT:
+                if message.type != WSMsgType.TEXT:
+                    continue
+                try:
                     await self.on_dashboard(dashboard, json.loads(message.data))
+                except Exception:  # one bad message must not drop the dashboard
+                    log.exception("bad dashboard message: %.200s", message.data)
         finally:
             self.dashboards.discard(dashboard)
             writer.cancel()

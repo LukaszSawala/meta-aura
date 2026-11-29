@@ -23,12 +23,13 @@ export function renderHubConnection(connected) {
 
 export function renderPhones() {
   const select = $("phone-select");
-  const ids = state.phones.map((p) => p.id).join();
+  const offline = state.selected && !state.phones.some((p) => p.id === state.selected);
+  const ids = state.phones.map((p) => p.id).join() + (offline ? `|${state.selected}` : "");
   if (select.dataset.ids !== ids) {
     select.dataset.ids = ids;
-    select.innerHTML = state.phones.length
-      ? state.phones.map((p) => `<option value="${p.id}">${p.name}</option>`).join("")
-      : `<option value="">no phone connected</option>`;
+    const options = state.phones.map((p) => `<option value="${p.id}">${p.name}</option>`);
+    if (offline) options.unshift(`<option value="${state.selected}">${state.names[state.selected] ?? "phone"} (offline)</option>`);
+    select.innerHTML = options.length ? options.join("") : `<option value="">no phone connected</option>`;
   }
   select.value = state.selected ?? "";
 
@@ -88,7 +89,7 @@ export function renderStatus() {
   $("m-pbatt").textContent = p.battery >= 0 ? `${p.battery}%` : "—";
   $("m-papp").textContent = p.app ? `app ${p.app}${p.low_power ? " · low power" : ""}` : "—";
 
-  pill("pill-glasses", !g.available ? "bad" : /connected/i.test(g.link ?? "") ? "ok" : "warn");
+  pill("pill-glasses", !g.available ? "bad" : g.link === "connected" ? "ok" : "warn");
   $("g-name").textContent = g.name ?? "Glasses";
   battery("g-bar", g.battery);
   battery("p-bar", p.battery >= 0 ? p.battery : null);

@@ -69,16 +69,29 @@ final class HubClient: Sendable {
   func sendJSON(_ object: [String: Any]) {
     guard let data = try? JSONSerialization.data(withJSONObject: object),
       let text = String(data: data, encoding: .utf8),
-      let task = state.withLock({ $0.connected ? $0.task : nil })
+      let socket = currentSocket()
     else { return }
-    task.send(.string(text)) { [weak self] error in
-      if let error { self?.fail(error) }
+    socket.task.send(.string(text)) { [weak self] error in
+      if let error { self?.fail(error, generation: socket.generation) }
+    }
+  }
+
+  /// Completions carry the generation they were sent on, so a dead socket cannot touch the live one.
+  private struct Socket: Sendable {
+    let task: URLSessionWebSocketTask
+    let generation: Int
+  }
+
+  private func currentSocket() -> Socket? {
+    state.withLock { s in
+      guard s.connected, let task = s.task else { return nil }
+      return Socket(task: task, generation: s.generation)
     }
   }
 
   /// HEVC units must arrive in order, so under backpressure we skip to the next keyframe.
   func sendVideo(_ accessUnit: Data, keyframe: Bool) {
-    let task: URLSessionWebSocketTask? = state.withLock { s in
+    let sending: Socket? = state.withLock { s in
       guard s.connected, let task = s.task else { return nil }
       if s.videoInFlight >= Self.maxVideoInFlight { s.waitingForKeyframe = true }
       if s.waitingForKeyframe {
@@ -87,13 +100,15 @@ final class HubClient: Sendable {
       }
       s.videoInFlight += 1
       s.videoBytesSent += accessUnit.count
-      return task
+      return Socket(task: task, generation: s.generation)
     }
-    guard let task else { return }
+    guard let socket = sending else { return }
     let packet = HubProtocol.packet(.video, HubProtocol.videoPayload(accessUnit, keyframe: keyframe))
-    task.send(.data(packet)) { [weak self] error in
-      self?.state.withLock { $0.videoInFlight -= 1 }
-      if let error { self?.fail(error) }
+    socket.task.send(.data(packet)) { [weak self] error in
+      self?.state.withLock { s in
+        if s.generation == socket.generation { s.videoInFlight -= 1 }
+      }
+      if let error { self?.fail(error, generation: socket.generation) }
     }
   }
 
@@ -104,9 +119,9 @@ final class HubClient: Sendable {
   }
 
   private func sendBinary(_ packet: Data) {
-    guard let task = state.withLock({ $0.connected ? $0.task : nil }) else { return }
-    task.send(.data(packet)) { [weak self] error in
-      if let error { self?.fail(error) }
+    guard let socket = currentSocket() else { return }
+    socket.task.send(.data(packet)) { [weak self] error in
+      if let error { self?.fail(error, generation: socket.generation) }
     }
   }
 
@@ -160,8 +175,8 @@ final class HubClient: Sendable {
     }
   }
 
-  private func fail(_ error: Error, generation: Int? = nil) {
-    if let generation, generation != state.withLock({ $0.generation }) { return }
+  private func fail(_ error: Error, generation: Int) {
+    guard generation == state.withLock({ $0.generation }) else { return }
     log.error("hub connection: \(error.localizedDescription, privacy: .public)")
     drop(retry: true)
   }

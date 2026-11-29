@@ -29,6 +29,7 @@ final class Sensors {
   #if canImport(MWDATInputs)
   static let inputsLinked = true
   private var inputs: Inputs?
+  private var inputsEndedAttached = false  // SDK: a terminal error ends events but keeps the capability attached
   private var inputsTask: Task<Void, Never>?
   private let inputsTokens = ListenerTokenBag()
   #else
@@ -68,6 +69,7 @@ final class Sensors {
     inputsTask?.cancel()
     inputsTask = nil
     inputs = nil
+    inputsEndedAttached = false
     inputsTokens.clear()
     #endif
     motionStatus = "off"
@@ -190,6 +192,10 @@ final class Sensors {
       report("inputs", "attached", "already attached")
       return
     }
+    if inputsEndedAttached {
+      _ = try? session.removeInputs()
+      inputsEndedAttached = false
+    }
     let attached: Inputs?
     do {
       // Every known source; "back" stays with the system.
@@ -208,7 +214,8 @@ final class Sensors {
       for await event in events {
         self?.forward(event)
       }
-      self?.report("inputs", "ended", "event stream ended")
+      guard !Task.isCancelled else { return }
+      self?.inputsEnded()
     }
     attached.statePublisher.listen { [weak self] state in
       Task { @MainActor in self?.report("inputs", String(describing: state)) }
@@ -234,6 +241,14 @@ final class Sensors {
   }
 
   #if canImport(MWDATInputs)
+  private func inputsEnded() {
+    inputsTask = nil
+    inputsTokens.clear()
+    inputs = nil
+    inputsEndedAttached = true
+    report("inputs", "ended", "event stream ended; Enable buttons re-attaches")
+  }
+
   private func forward(_ event: InputEvent) {
     var message: [String: Any] = ["type": "input", "event": String(describing: event)]
     if case let .capture(pressType, source, _) = event {

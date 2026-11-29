@@ -6,6 +6,7 @@ export const state = {
   status: {}, // phone id -> latest status event
   history: {}, // phone id -> battery points
   settings: {}, // hub settings
+  names: {}, // phone id -> last known name, to label a phone while it is offline
   photos: 0,
 };
 

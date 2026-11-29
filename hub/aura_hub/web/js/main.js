@@ -30,8 +30,10 @@ hub.on("json", (m) => {
   switch (m.type) {
     case "hub":
       state.phones = m.phones;
+      for (const p of m.phones) state.names[p.id] = p.name;
       state.settings = m.settings;
-      if (!state.phones.some((p) => p.id === state.selected)) watch(state.phones[0]?.id);
+      // Keep the chosen phone through reconnects; pick the first only when none was chosen.
+      if (!state.selected && state.phones.length) watch(state.phones[0].id);
       views.renderPhones();
       views.renderSettings();
       break;

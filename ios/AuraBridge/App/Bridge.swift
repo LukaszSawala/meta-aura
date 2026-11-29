@@ -19,12 +19,16 @@ final class Bridge {
   @ObservationIgnored private let microphone = Microphone()
   @ObservationIgnored private let sensors: Sensors
   @ObservationIgnored private var photo: PhotoRequest?
-  @ObservationIgnored private var startStreamWhenReady = false
+  @ObservationIgnored private var streamOwner: StreamOwner?  // nil: nobody wants the camera on
+  @ObservationIgnored private var startWhenReady = false  // start or restart once the session allows
   @ObservationIgnored private var statusLoop: Task<Void, Never>?
+
+  /// A photo-owned stream is stopped after the photo; a user-owned one never is.
+  private enum StreamOwner { case user, photo }
 
   private struct PhotoRequest {
     let requestedAt: ContinuousClock.Instant
-    let oneShot: Bool  // stream was off: start it, capture, stop it
+    let oneShot: Bool  // the camera was off when requested
     let settle: Duration
     var captureIssued = false
   }
@@ -50,6 +54,10 @@ final class Bridge {
     glasses.onPhoto = { [weak self] jpeg in self?.photoArrived(jpeg) }
     glasses.onChange = { [weak self] in self?.glassesChanged() }
     glasses.onError = { [weak self] message in self?.report(message) }
+    microphone.onStop = { [weak self] reason in
+      self?.report("Microphone stopped: \(reason)")
+      self?.sendStatus()
+    }
 
     configureHub()
     hub.connect()
@@ -90,19 +98,18 @@ final class Bridge {
     case "status": break
     case "start_session": glasses.startSession()
     case "stop_session":
-      startStreamWhenReady = false
+      stopStream()
       microphone.stop()
       glasses.stopSession()
     case "start_stream":
       configure(command)
-      requestStream()
+      requestStream(for: .user)
     case "stop_stream":
-      startStreamWhenReady = false
-      glasses.stopStream()
+      stopStream()
     case "set_stream":
       configure(command)
-      if glasses.hasStream {
-        startStreamWhenReady = true  // restart with the new settings once stopped
+      if glasses.streamActive {
+        startWhenReady = true  // glassesChanged restarts it with the new settings once stopped
         glasses.stopStream()
       }
     case "photo": takePhoto(settleMs: command.int("settle_ms") ?? 600)
@@ -134,29 +141,39 @@ final class Bridge {
     return session
   }
 
-  /// Starts the stream, starting the session first if needed.
-  private func requestStream() {
-    if glasses.isStreaming || glasses.streamState == .starting || glasses.streamState == .waitingForDevice { return }
-    if glasses.hasStream || !glasses.isSessionStarted {
-      startStreamWhenReady = true
-      if !glasses.hasSession { glasses.startSession() }
-      return
-    }
-    Task { await glasses.startStream() }
+  private func requestStream(for owner: StreamOwner) {
+    if streamOwner != .user { streamOwner = owner }
+    startWhenReady = true
+    if !glasses.hasSession { glasses.startSession() }
+    glassesChanged()
+  }
+
+  private func stopStream() {
+    streamOwner = nil
+    startWhenReady = false
+    glasses.stopStream()
   }
 
   private func glassesChanged() {
-    if startStreamWhenReady, glasses.isSessionStarted, !glasses.hasStream {
-      startStreamWhenReady = false
-      Task { await glasses.startStream() }
-    }
     if !glasses.hasSession {
+      streamOwner = nil  // a new session starts with the camera off
+      startWhenReady = false
       sensors.reset()
       failPhoto("session ended")
-    } else if photo?.captureIssued == true, !glasses.hasStream {
-      failPhoto("stream stopped before the photo arrived")
+    } else if !glasses.streamActive {
+      if startWhenReady, streamOwner != nil {
+        if glasses.isSessionStarted {
+          startWhenReady = false
+          Task { await glasses.startStream { [weak self] in self?.streamOwner != nil } }
+        }
+      } else {
+        // Stopped by the user, the glasses, an error, or a finished photo.
+        streamOwner = nil
+        failPhoto("the stream stopped before the photo arrived")
+      }
+    } else if photo?.captureIssued == false, glasses.isStreaming {
+      scheduleCapture()
     }
-    if photo?.captureIssued == false, glasses.isStreaming { scheduleCapture() }
     sendStatus()
   }
 
@@ -164,11 +181,15 @@ final class Bridge {
 
   private func takePhoto(settleMs: Int) {
     guard photo == nil else { return report("A photo is already in progress.") }
-    let oneShot = !glasses.isStreaming
+    let oneShot = !glasses.streamActive
     let requestedAt = ContinuousClock.now
     photo = PhotoRequest(requestedAt: requestedAt, oneShot: oneShot, settle: .milliseconds(oneShot ? max(settleMs, 0) : 0))
     hub.sendJSON(["type": "photo_started", "one_shot": oneShot])
-    if oneShot { requestStream() } else { scheduleCapture() }
+    if oneShot {
+      requestStream(for: .photo)  // glassesChanged captures once frames flow
+    } else if glasses.isStreaming {
+      scheduleCapture()
+    }
     Task { [weak self] in
       try? await Task.sleep(for: .seconds(20))
       guard let self, self.photo?.requestedAt == requestedAt else { return }
@@ -202,14 +223,14 @@ final class Bridge {
     }
     hub.sendJSON(meta)
     hub.sendPhoto(jpeg)
-    if request?.oneShot == true { glasses.stopStream() }
+    if streamOwner == .photo { stopStream() }
   }
 
   private func failPhoto(_ reason: String) {
-    guard let request = photo else { return }
+    guard photo != nil else { return }
     photo = nil
     hub.sendJSON(["type": "photo_error", "message": reason])
-    if request.oneShot, glasses.hasStream { glasses.stopStream() }
+    if streamOwner == .photo { stopStream() }
   }
 
   // MARK: Microphone

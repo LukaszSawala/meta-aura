@@ -1,0 +1,45 @@
+# Status
+
+Update this file when a test runs. Every number has a date and a testbed.
+
+## Current state (2026-11-29)
+
+| Part | State |
+|---|---|
+| Hub + dashboard | works with the simulator: 2 testbeds at once, HEVC decode, photos, mic, motion, button action; `uv run pytest` passes |
+| AuraBridge app | **unbuilt.** Written against SDK 1.1.0 from Meta's samples; first Xcode build pending |
+| Video path | changed from "phone decodes + sends JPEG" (measured below) to "phone forwards HEVC, hub decodes" (unmeasured, T10) |
+
+## Measured
+
+Testbed L: Oakley Meta HSTN, iPhone 14 Pro, SDK 1.1.0, free Apple team, Bluetooth Classic.
+T1–T5 and the 2026-11-29 log rows were measured with the earlier prototype (Meta's CameraAccess sample + JPEG forwarding).
+
+| Test | Date | Testbed | Result |
+|---|---|---|---|
+| T1 stream over Bluetooth Classic on a free team | 2026-11-28 | L | pass |
+| T2 frames reach the laptop | 2026-11-28 | L | pass |
+| T3 resolution | 2026-11-28 | L | low 360×640, medium 504×896, high 720×1280 all delivered; ~20 fps at high |
+| T3 JPEG size (quality 0.6) | 2026-11-28 | L | 40 KB low, 60 KB medium, 90–137 KB high per frame |
+| T4 glasses → laptop latency, high | 2026-11-28 | L | 213, 253, 228 ms (mean 231 ms; includes ~20–40 ms monitor lag) |
+| T5 streaming with the phone locked | 2026-11-28 | L | pass, once the app stops ending the session on background |
+
+## Open tests
+
+| Test | Procedure | Pass |
+|---|---|---|
+| T6 Motion (Inputs passed, see log) | dashboard: Connect glasses, Start motion, move your head | Events shows `motion receiving` with the fields the glasses send; sample count rises; pitch/roll change |
+| T7 glasses battery drain | A: 720p 24 fps stream, phone locked, 45–60 min. B: session on, stream off, 60 min | %/hour for A and B from `data/telemetry.csv` |
+| T8 photo delay | 5 photos with the stream off, 5 with it on | `elapsed_ms` per photo on the dashboard cards |
+| T9 idle survival | phone locked, session on, stream off, ≥ 1 h | Phone pill never turns "silent" |
+| T10 HEVC forwarding | stream 720p 24 fps with AuraBridge | dashboard shows decoded fps ≥ 20, kbit/s, latency vs T4 |
+| T11 microphone | A: Mic with the app open. B: lock the phone, then Mic | waveform moves; Record WAV gives a file > 44 bytes; for a failure, the error text in Events |
+
+## Results log
+
+| Date | Testbed | Test | Result | Notes |
+|---|---|---|---|---|
+| 2026-11-29 | L | T6 Inputs | pass | capture-button press reached the hub and triggered a photo; free team + Developer Mode suffice |
+| 2026-11-29 | L | T6 Motion | unclear | attached and started, dashboard showed nothing; the prototype drew only orientation quaternions and did not count samples |
+| 2026-11-29 | L | T11 microphone | fail | status never reported mic on; WAV was 44 bytes (header only); the app was in the background the whole time |
+| 2026-11-29 | L | battery, mixed use | 96% → 90% in 15 min | session on throughout, ~2.4 min streaming at 720p, motion on ~10 min; not a clean T7 |

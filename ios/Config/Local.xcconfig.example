@@ -1,0 +1,12 @@
+// Per-developer signing. bootstrap.sh copies this to Local.xcconfig (git-ignored).
+
+// Xcode > Settings > Accounts > your team > Team ID (10 characters).
+AURA_TEAM_ID = XXXXXXXXXX
+
+// Must be unique per person, e.g. com.<yourname>.aurabridge
+AURA_BUNDLE_ID = com.yourname.aurabridge
+
+// Leave empty while the glasses are in Developer Mode.
+// Fill from Wearables Developer Center if Meta requires app registration (see docs/status.md, T6).
+META_APP_ID =
+CLIENT_TOKEN =

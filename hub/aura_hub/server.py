@@ -1,0 +1,332 @@
+"""HTTP + WebSocket server. Phones connect to /phone, dashboards to /ui, static files on /."""
+
+from __future__ import annotations
+
+import asyncio
+import json
+import logging
+import time
+from collections import deque
+from pathlib import Path
+
+from aiohttp import WSMsgType, web
+
+from . import protocol
+from .protocol import Kind
+from .storage import DataStore
+from .video import VideoPipeline
+
+log = logging.getLogger("aura_hub")
+
+WEB_DIR = Path(__file__).resolve().parent / "web"
+HELLO_TIMEOUT_S = 5
+TICK_TASK = web.AppKey("tick", asyncio.Task)
+HISTORY_EVERY_S = 30
+
+
+class Dashboard:
+    """One browser tab. Previews are latest-wins so a slow tab never lags behind."""
+
+    def __init__(self, ws: web.WebSocketResponse) -> None:
+        self.ws = ws
+        self.watching: str | None = None  # phone id whose media this tab receives
+        self._queue: deque[str | bytes] = deque(maxlen=500)
+        self._preview: bytes | None = None
+        self._wake = asyncio.Event()
+
+    def send(self, message: str | bytes) -> None:
+        self._queue.append(message)
+        self._wake.set()
+
+    def send_preview(self, frame: bytes) -> None:
+        self._preview = frame
+        self._wake.set()
+
+    async def run(self) -> None:
+        while not self.ws.closed:
+            await self._wake.wait()
+            self._wake.clear()
+            try:
+                while self._queue:
+                    message = self._queue.popleft()
+                    if isinstance(message, bytes):
+                        await self.ws.send_bytes(message)
+                    else:
+                        await self.ws.send_str(message)
+                if self._preview is not None:
+                    frame, self._preview = self._preview, None
+                    await self.ws.send_bytes(frame)
+            except (ConnectionResetError, RuntimeError):
+                return
+
+
+class Phone:
+    """One connected iPhone bridge (one testbed)."""
+
+    def __init__(self, hub: Hub, ws: web.WebSocketResponse, phone_id: str, name: str, address: str) -> None:
+        self.hub = hub
+        self.ws = ws
+        self.id = phone_id
+        self.name = name
+        self.address = address
+        self.status: dict = {}
+        self.status_at = 0.0
+        self.photo_meta: dict | None = None
+        self.recording = None
+        self.recording_path: Path | None = None
+        self.audio_rate = 16000
+        self.history: deque[dict] = deque(maxlen=2000)
+        self.history_at = 0.0
+        self.video = VideoPipeline(self._on_preview, preview_fps=hub.settings["preview_fps"])
+        self.stats = {"video_kbps": 0.0, "decoded_fps": 0.0, "latency_ms": None, "size": None, "dropped": 0}
+        self._bytes = 0
+        self._decoded_mark = 0
+        self._window_start = time.monotonic()
+
+    async def _on_preview(self, jpeg: bytes, width: int, height: int) -> None:
+        self.hub.to_viewers(self.id, protocol.pack(Kind.PREVIEW, jpeg), preview=True)
+
+    def update_stats(self) -> None:
+        elapsed = max(time.monotonic() - self._window_start, 1e-3)
+        self.stats["video_kbps"] = round(self._bytes * 8 / 1000 / elapsed)
+        self.stats["decoded_fps"] = round((self.video.decoded - self._decoded_mark) / elapsed, 1)
+        self.stats["size"] = self.video.size
+        self.stats["dropped"] = self.video.dropped
+        if self._bytes == 0:
+            self.stats["latency_ms"] = None
+        self._bytes = 0
+        self._decoded_mark = self.video.decoded
+        self._window_start = time.monotonic()
+
+    def summary(self) -> dict:
+        age = round(time.time() - self.status_at, 1) if self.status_at else None
+        return {"id": self.id, "name": self.name, "address": self.address, "status_age_s": age,
+                "stats": self.stats, "recording": self.recording is not None}
+
+    async def send(self, command: dict) -> None:
+        if not self.ws.closed:
+            await self.ws.send_str(json.dumps(command))
+
+    def on_text(self, event: dict) -> None:
+        kind = event.get("type")
+        if kind == "status":
+            self.status, self.status_at = event, time.time()
+            self.hub.store.log_status(self.id, event, self.stats["video_kbps"], self.stats["decoded_fps"])
+            self._record_history(event)
+        elif kind == "photo":
+            self.photo_meta = event
+            return  # announced to dashboards once the JPEG arrives
+        elif kind in ("error", "photo_error"):
+            self.hub.note(f"{self.name}: {event.get('message')}", "error")
+        elif kind == "capability":
+            detail = f" ({event['detail']})" if event.get("detail") else ""
+            failed = event.get("result") in ("error", "unavailable", "not_linked")
+            self.hub.note(f"{self.name}: {event.get('name')} {event.get('result')}{detail}", "error" if failed else "info")
+        elif kind == "input":
+            self.hub.note(f"{self.name}: input {event.get('event')}")
+            if event.get("capture_short_press"):
+                asyncio.ensure_future(self.hub.run_button_action(self))
+        self.hub.to_dashboards({**event, "phone": self.id})
+
+    def on_binary(self, data: bytes) -> None:
+        packet = protocol.unpack(data)
+        if packet is None:
+            return
+        if packet.kind == Kind.VIDEO:
+            keyframe, unit = protocol.parse_video(packet.payload)
+            self._bytes += len(unit)
+            self.stats["latency_ms"] = protocol.now_ms() - packet.sent_at_ms
+            self.video.submit(unit, keyframe)
+        elif packet.kind == Kind.PHOTO:
+            self._save_photo(packet.payload)
+        elif packet.kind == Kind.AUDIO:
+            self.audio_rate, pcm = protocol.parse_audio(packet.payload)
+            if self.recording is not None:
+                self.recording.writeframes(pcm)
+            self.hub.to_viewers(self.id, data)
+
+    def _save_photo(self, jpeg: bytes) -> None:
+        meta, self.photo_meta = self.photo_meta or {}, None
+        path = self.hub.store.save_photo(self.id, jpeg)
+        event = {**meta, "type": "photo_saved", "phone": self.id, "url": f"/data/photos/{path.name}",
+                 "bytes": len(jpeg), "t": protocol.now_ms()}
+        took = f", {meta['elapsed_ms']} ms after request" if meta.get("elapsed_ms") is not None else ""
+        self.hub.note(f"{self.name}: photo {meta.get('width', '?')}x{meta.get('height', '?')}, {len(jpeg) // 1024} KB{took}")
+        self.hub.to_dashboards(event)
+
+    def _record_history(self, status: dict) -> None:
+        if time.time() - self.history_at < HISTORY_EVERY_S:
+            return
+        self.history_at = time.time()
+        point = {"t": protocol.now_ms(), "glasses": status.get("glasses", {}).get("battery"),
+                 "phone": status.get("handset", {}).get("battery"), "stream": status.get("stream")}
+        self.history.append(point)
+        self.hub.to_dashboards({"type": "history_point", "phone": self.id, "point": point})
+
+    def set_recording(self, on: bool) -> None:
+        if on and self.recording is None:
+            self.recording, self.recording_path = self.hub.store.open_recording(self.id, self.audio_rate)
+            self.hub.note(f"{self.name}: recording mic to {self.recording_path.name}")
+        elif not on and self.recording is not None:
+            self.recording.close()
+            self.recording = None
+            self.hub.note(f"{self.name}: saved {self.recording_path.name}")
+
+    def close(self) -> None:
+        self.video.close()
+        self.set_recording(False)
+
+
+class Hub:
+    def __init__(self, data_dir: Path) -> None:
+        self.store = DataStore(data_dir)
+        self.phones: dict[str, Phone] = {}
+        self.dashboards: set[Dashboard] = set()
+        self.settings = {"button_action": "photo", "preview_fps": 15}
+        self.events: deque[dict] = deque(maxlen=300)
+
+    # --- fan-out ---
+
+    def to_dashboards(self, event: dict) -> None:
+        text = json.dumps(event)
+        for dashboard in self.dashboards:
+            dashboard.send(text)
+
+    def to_viewers(self, phone_id: str, data: bytes, preview: bool = False) -> None:
+        for dashboard in self.dashboards:
+            if dashboard.watching == phone_id:
+                dashboard.send_preview(data) if preview else dashboard.send(data)
+
+    def note(self, text: str, level: str = "info") -> None:
+        entry = {"type": "log", "level": level, "text": text, "t": protocol.now_ms()}
+        self.events.append(entry)
+        getattr(log, "error" if level == "error" else "info")(text)
+        self.to_dashboards(entry)
+
+    def state(self) -> dict:
+        return {"type": "hub", "settings": self.settings, "phones": [p.summary() for p in self.phones.values()]}
+
+    # --- phones ---
+
+    async def handle_phone(self, request: web.Request) -> web.WebSocketResponse:
+        ws = web.WebSocketResponse(heartbeat=10, max_msg_size=32 * 1024 * 1024)
+        await ws.prepare(request)
+        try:
+            hello = json.loads((await ws.receive(timeout=HELLO_TIMEOUT_S)).data)
+        except (asyncio.TimeoutError, TypeError, ValueError):
+            await ws.close(message=b"expected hello")
+            return ws
+        if hello.get("type") != "hello" or hello.get("protocol") != protocol.VERSION:
+            await ws.close(message=f"protocol {protocol.VERSION} required".encode())
+            self.note(f"rejected phone with protocol {hello.get('protocol')}", "error")
+            return ws
+
+        phone_id = str(hello.get("phone_id") or request.remote)
+        if (old := self.phones.pop(phone_id, None)) is not None:
+            old.close()
+            await old.ws.close()
+        phone = Phone(self, ws, phone_id, str(hello.get("name") or phone_id), request.remote or "?")
+        self.phones[phone_id] = phone
+        self.note(f"{phone.name} connected from {phone.address}")
+        self.to_dashboards(self.state())
+        await phone.send({"cmd": "status"})
+        try:
+            async for message in ws:
+                if message.type == WSMsgType.TEXT:
+                    phone.on_text(json.loads(message.data))
+                elif message.type == WSMsgType.BINARY:
+                    phone.on_binary(message.data)
+        finally:
+            if self.phones.get(phone_id) is phone:
+                del self.phones[phone_id]
+                phone.close()
+                self.note(f"{phone.name} disconnected", "warn")
+                self.to_dashboards(self.state())
+        return ws
+
+    async def run_button_action(self, phone: Phone) -> None:
+        action = self.settings["button_action"]
+        if action == "photo":
+            await phone.send({"cmd": "photo"})
+        elif action == "toggle_stream":
+            streaming = phone.status.get("stream") == "streaming"
+            await phone.send({"cmd": "stop_stream" if streaming else "start_stream"})
+        elif action == "toggle_mic":
+            await phone.send({"cmd": "mic_stop" if phone.status.get("mic") else "mic_start"})
+
+    # --- dashboards ---
+
+    async def handle_dashboard(self, request: web.Request) -> web.WebSocketResponse:
+        ws = web.WebSocketResponse(heartbeat=20)
+        await ws.prepare(request)
+        dashboard = Dashboard(ws)
+        self.dashboards.add(dashboard)
+        writer = asyncio.ensure_future(dashboard.run())
+        dashboard.send(json.dumps(self.state()))
+        for entry in list(self.events)[-80:]:
+            dashboard.send(json.dumps(entry))
+        for phone in self.phones.values():
+            dashboard.send(json.dumps({"type": "history", "phone": phone.id, "points": list(phone.history)}))
+            if phone.status:
+                dashboard.send(json.dumps({**phone.status, "phone": phone.id}))
+        try:
+            async for message in ws:
+                if message.type == WSMsgType.TEXT:
+                    await self.on_dashboard(dashboard, json.loads(message.data))
+        finally:
+            self.dashboards.discard(dashboard)
+            writer.cancel()
+        return ws
+
+    async def on_dashboard(self, dashboard: Dashboard, message: dict) -> None:
+        phone = self.phones.get(message.get("phone", ""))
+        if "cmd" in message:
+            if phone is None:
+                self.note(f"no phone {message.get('phone')!r} for command {message['cmd']}", "warn")
+                return
+            await phone.send({k: v for k, v in message.items() if k != "phone"})
+        elif message.get("hub") == "watch":
+            dashboard.watching = message.get("phone")
+        elif message.get("hub") == "settings":
+            self.settings.update({k: v for k, v in message.items() if k in self.settings})
+            for p in self.phones.values():
+                p.video.preview_fps = float(self.settings["preview_fps"])
+            self.to_dashboards(self.state())
+        elif message.get("hub") == "record" and phone is not None:
+            phone.set_recording(bool(message.get("on")))
+            self.to_dashboards(self.state())
+
+    # --- housekeeping ---
+
+    async def tick(self) -> None:
+        while True:
+            await asyncio.sleep(1)
+            for phone in self.phones.values():
+                phone.update_stats()
+            self.to_dashboards(self.state())
+
+
+def build_app(hub: Hub) -> web.Application:
+    app = web.Application()
+
+    async def index(_: web.Request) -> web.FileResponse:
+        return web.FileResponse(WEB_DIR / "index.html")
+
+    app.router.add_get("/", index)
+    app.router.add_get("/phone", hub.handle_phone)
+    app.router.add_get("/ui", hub.handle_dashboard)
+    app.router.add_static("/static", WEB_DIR)
+    app.router.add_static("/data", hub.store.root)
+
+    async def start(app: web.Application) -> None:
+        app[TICK_TASK] = asyncio.ensure_future(hub.tick())
+
+    async def stop(app: web.Application) -> None:
+        app[TICK_TASK].cancel()
+        for phone in list(hub.phones.values()):
+            phone.close()
+        hub.store.close()
+
+    app.on_startup.append(start)
+    app.on_cleanup.append(stop)
+    return app

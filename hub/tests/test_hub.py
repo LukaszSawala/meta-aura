@@ -1,0 +1,73 @@
+"""End-to-end: a phone streams real HEVC, a dashboard watches it and sends commands."""
+
+import asyncio
+import json
+
+import pytest
+
+from aura_hub import protocol
+from aura_hub.protocol import Kind
+from aura_hub.server import Hub, build_app
+from tools.fake_phone import FakePhone
+
+
+@pytest.fixture
+async def client(aiohttp_client, tmp_path):
+    hub = Hub(tmp_path)
+    return await aiohttp_client(build_app(hub))
+
+
+async def hello(ws, phone_id="p1", version=protocol.VERSION):
+    await ws.send_str(json.dumps({"type": "hello", "protocol": version, "phone_id": phone_id, "name": "Test"}))
+
+
+async def next_matching(ws, predicate, timeout=5.0):
+    async def loop():
+        while True:
+            message = await ws.receive()
+            if predicate(message):
+                return message
+    return await asyncio.wait_for(loop(), timeout)
+
+
+async def test_video_reaches_dashboard_as_preview(client):
+    phone_ws = await client.ws_connect("/phone")
+    await hello(phone_ws)
+    dash = await client.ws_connect("/ui")
+    await dash.send_str(json.dumps({"hub": "watch", "phone": "p1"}))
+
+    fake = FakePhone("t")
+    fake.state["resolution"] = "low"
+    fake.open_encoder()
+    for _ in range(30):
+        for unit, keyframe in fake.next_access_unit():
+            await phone_ws.send_bytes(protocol.pack(Kind.VIDEO, protocol.video_payload(unit, keyframe)))
+
+    message = await next_matching(dash, lambda m: isinstance(m.data, bytes))
+    packet = protocol.unpack(message.data)
+    assert packet.kind == Kind.PREVIEW
+    assert packet.payload[:2] == b"\xff\xd8"  # JPEG
+
+
+async def test_command_relay_and_photo_saved(client, tmp_path):
+    phone_ws = await client.ws_connect("/phone")
+    await hello(phone_ws)
+    dash = await client.ws_connect("/ui")
+    await dash.send_str(json.dumps({"phone": "p1", "cmd": "photo", "settle_ms": 300}))
+
+    command = await next_matching(phone_ws, lambda m: isinstance(m.data, str) and '"photo"' in m.data)
+    assert json.loads(command.data) == {"cmd": "photo", "settle_ms": 300}
+
+    await phone_ws.send_str(json.dumps({"type": "photo", "width": 1, "height": 1, "elapsed_ms": 900}))
+    await phone_ws.send_bytes(protocol.pack(Kind.PHOTO, b"\xff\xd8jpeg"))
+    saved = await next_matching(dash, lambda m: isinstance(m.data, str) and "photo_saved" in m.data)
+    event = json.loads(saved.data)
+    assert event["elapsed_ms"] == 900 and event["phone"] == "p1"
+    assert len(list((tmp_path / "photos").glob("*.jpg"))) == 1
+
+
+async def test_rejects_old_protocol(client):
+    phone_ws = await client.ws_connect("/phone")
+    await hello(phone_ws, version=1)
+    message = await phone_ws.receive()
+    assert message.type.name in ("CLOSE", "CLOSED")

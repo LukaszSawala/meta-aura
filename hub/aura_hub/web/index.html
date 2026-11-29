@@ -1,0 +1,128 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Aura · Mission Control</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link href="https://fonts.googleapis.com/css2?family=Geist:wght@400;500;600;700;800&family=Geist+Mono:wght@400;500&display=swap" rel="stylesheet">
+  <link rel="stylesheet" href="/static/style.css">
+  <script type="module" src="/static/js/main.js"></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand"><span class="logo">AURA</span><span class="sub">mission control</span></div>
+    <nav class="tabs">
+      <button class="tab active">Glasses</button>
+      <button class="tab" disabled>Robots</button>
+      <button class="tab" disabled>Map</button>
+    </nav>
+    <div class="right">
+      <select id="phone-select" class="pill-select" title="Testbed"><option value="">no phone connected</option></select>
+      <span class="pill" id="pill-hub"><i></i>hub</span>
+      <span class="pill" id="pill-phone"><i></i>phone</span>
+      <span class="pill" id="pill-glasses"><i></i>glasses</span>
+      <button class="icon-btn" id="theme" title="Theme"><span class="half"></span></button>
+    </div>
+  </header>
+
+  <main class="grid">
+    <section class="metrics">
+      <div class="metric"><label>Glasses battery</label><b id="m-gbatt">—</b><small id="m-gtherm">thermal —</small></div>
+      <div class="metric"><label>Stream</label><b id="m-stream">off</b><small id="m-streamcfg">—</small></div>
+      <div class="metric"><label>Video link</label><b id="m-kbps">—</b><small>kbit/s HEVC</small></div>
+      <div class="metric"><label>Decoded</label><b id="m-fps">—</b><small id="m-size">fps</small></div>
+      <div class="metric"><label>Latency</label><b id="m-lat">—</b><small>ms, clock-based</small></div>
+      <div class="metric"><label>Phone battery</label><b id="m-pbatt">—</b><small id="m-papp">—</small></div>
+    </section>
+
+    <section class="card viewer">
+      <div class="viewfinder" id="viewfinder">
+        <img id="frame" alt="">
+        <span class="corner tl"></span><span class="corner tr"></span><span class="corner bl"></span><span class="corner br"></span>
+        <div class="vf-top"><span class="rec" id="rec"><i></i>LIVE</span><span class="mono" id="vf-clock"></span></div>
+        <div class="vf-empty" id="vf-empty"><b>Camera off</b><span>Start the stream or take a one-shot photo</span></div>
+        <div class="flash" id="flash"></div>
+      </div>
+      <div class="actions">
+        <button class="btn primary" id="btn-stream"><span class="dot"></span><span class="label">Start stream</span><kbd>S</kbd></button>
+        <button class="btn" id="btn-photo"><span class="label">Photo</span><kbd>P</kbd></button>
+        <button class="btn" id="btn-mic"><span class="label">Mic</span><kbd>M</kbd></button>
+      </div>
+    </section>
+
+    <div class="col">
+      <section class="card">
+        <header><h2>Session</h2><span class="tag" id="session-tag">idle</span></header>
+        <div class="row">
+          <button class="btn sm" id="btn-session">Connect glasses</button>
+          <span class="muted" id="stream-state">stream stopped</span>
+        </div>
+        <div class="field"><label>Resolution</label>
+          <div class="seg" id="seg-res"><button data-v="low">360p</button><button data-v="medium">504p</button><button data-v="high">720p</button></div>
+        </div>
+        <div class="field"><label>Camera fps</label>
+          <div class="seg" id="seg-fps"><button data-v="2">2</button><button data-v="7">7</button><button data-v="15">15</button><button data-v="24">24</button><button data-v="30">30</button></div>
+        </div>
+        <div class="field"><label>Dashboard preview <b id="pfps-v">15 fps</b></label>
+          <input type="range" id="pfps" min="1" max="30" value="15">
+        </div>
+        <p class="hint">Resolution or fps changes restart the stream (~1–2 s).</p>
+      </section>
+
+      <section class="card">
+        <header><h2>Devices</h2><span class="muted" id="status-age"></span></header>
+        <div class="dev"><span id="g-name">Glasses</span><div class="bar"><i id="g-bar"></i></div></div>
+        <dl class="kv">
+          <dt>thermal</dt><dd id="g-thermal">—</dd><dt>charging</dt><dd id="g-charging">—</dd>
+          <dt>worn</dt><dd id="g-worn">—</dd><dt>link</dt><dd id="g-link">—</dd>
+        </dl>
+        <div class="dev"><span>iPhone</span><div class="bar"><i id="p-bar"></i></div></div>
+        <canvas id="spark" height="64"></canvas>
+        <p class="hint">Battery every 30 s · bright glasses, dim phone · full log <span class="mono">data/telemetry.csv</span></p>
+      </section>
+    </div>
+
+    <section class="card">
+      <header><h2>Microphone</h2><span class="muted mono" id="mic-rate">—</span></header>
+      <canvas id="wave" height="72"></canvas>
+      <div class="row">
+        <button class="btn sm" id="btn-listen">Listen</button>
+        <button class="btn sm" id="btn-record">Record WAV</button>
+      </div>
+    </section>
+
+    <section class="card">
+      <header><h2>Sensors &amp; buttons</h2><span class="tag">experimental</span></header>
+      <div class="sensors">
+        <div class="attitude">
+          <canvas id="horizon" width="200" height="200"></canvas>
+          <dl class="kv"><dt>yaw</dt><dd class="mono" id="yaw">—</dd><dt>pitch</dt><dd class="mono" id="pitch">—</dd><dt>roll</dt><dd class="mono" id="roll">—</dd><dt>accel</dt><dd class="mono" id="accel">—</dd></dl>
+        </div>
+        <div>
+          <div class="row"><button class="btn sm" id="btn-motion">Start motion</button><span class="muted mono" id="motion-state">off</span></div>
+          <div class="row"><button class="btn sm" id="btn-inputs">Enable buttons</button><span class="muted mono" id="inputs-state">off</span></div>
+          <div class="field"><label>Capture button</label>
+            <select id="button-action">
+              <option value="photo">photo to hub</option><option value="toggle_stream">toggle stream</option>
+              <option value="toggle_mic">toggle mic</option><option value="none">log only</option>
+            </select>
+          </div>
+          <div class="last mono" id="last-input">no input yet</div>
+        </div>
+      </div>
+    </section>
+
+    <section class="card wide">
+      <header><h2>Photos</h2><span class="muted" id="photo-count"></span></header>
+      <div class="gallery" id="gallery"><p class="muted">Photos land here and in <span class="mono">data/photos/</span>.</p></div>
+    </section>
+
+    <section class="card wide">
+      <header><h2>Events</h2><button class="link" id="clear-log">clear</button></header>
+      <ol class="log mono" id="log"></ol>
+    </section>
+  </main>
+</body>
+</html>

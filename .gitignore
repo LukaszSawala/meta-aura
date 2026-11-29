@@ -1,0 +1,18 @@
+# macOS / editors
+.DS_Store
+.vscode/
+.idea/
+
+# Python (hub)
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/
+hub/data/
+
+# iOS: generated project and per-developer signing
+ios/*.xcodeproj/
+ios/Config/Local.xcconfig
+xcuserdata/
+DerivedData/
+build/

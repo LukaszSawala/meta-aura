@@ -101,8 +101,9 @@ class FakePhone:
                 await ws.send_bytes(protocol.pack(Kind.AUDIO, protocol.audio_payload(16000, pcm)))
             if s["motion"] == "started":
                 angle = tick / 40
-                # Real glasses may send no orientation; send gravity only, like the worst case.
-                accel = [math.sin(angle) * 3, math.cos(angle) * 2, 9.0]
+                # Glasses frame (aura_hub/head.py): gravity on -X when level, +Z forward; head nods +-20 deg.
+                pitch = math.radians(20 * math.sin(angle))
+                accel = [-9.8 * math.cos(pitch), 0.0, -9.8 * math.sin(pitch)]
                 await ws.send_str(json.dumps({"type": "motion", "source": "glasses", "accel": accel}))
             if tick % 48 == 0:
                 await ws.send_str(json.dumps(self.status()))
@@ -110,6 +111,9 @@ class FakePhone:
 
     async def handle(self, ws: aiohttp.ClientWebSocketResponse, command: dict) -> None:
         name, s = command.get("cmd"), self.state
+        if name == "ping":
+            await ws.send_str(json.dumps({"type": "pong", "hub_ms": command["hub_ms"], "phone_ms": protocol.now_ms()}))
+            return
         if name == "start_session":
             s["session"] = "started"
         elif name == "stop_session":

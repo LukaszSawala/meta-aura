@@ -93,24 +93,16 @@ export function drawBatteryHistory(points = []) {
   }
 }
 
-/** Orientation quaternion when the glasses send one; otherwise pitch/roll from gravity (no yaw). */
-export function drawAttitude(q, accel) {
-  let roll = 0, pitch = 0, yaw = null;
-  if (q) {
-    const [x, y, z, w] = q;
-    roll = Math.atan2(2 * (w * x + y * z), 1 - 2 * (x * x + y * y));
-    pitch = Math.asin(Math.max(-1, Math.min(1, 2 * (w * y - z * x))));
-    yaw = Math.atan2(2 * (w * z + x * y), 1 - 2 * (y * y + z * z));
-  } else if (accel) {
-    const [ax, ay, az] = accel;
-    roll = Math.atan2(ay, az);
-    pitch = Math.atan2(-ax, Math.hypot(ay, az));
-  }
-  const deg = (r) => `${Math.round((r * 180) / Math.PI)}°`;
-  if (q || accel) {
-    $("yaw").textContent = yaw == null ? "n/a" : deg(yaw);
-    $("pitch").textContent = deg(pitch);
-    $("roll").textContent = deg(roll);
+/** Pose is computed by the hub (aura_hub/head.py); this only draws it. */
+export function drawAttitude(pose, accel) {
+  const rad = (d) => (d * Math.PI) / 180;
+  const roll = rad(pose?.roll ?? 0);
+  const pitch = rad(pose?.pitch ?? 0);
+  if (pose) {
+    const deg = (v) => (v == null ? "no magnetometer" : `${Math.round(v)}°`);
+    $("yaw").textContent = deg(pose.heading);
+    $("pitch").textContent = deg(pose.pitch);
+    $("roll").textContent = deg(pose.roll);
     $("accel").textContent = accel ? accel.map((v) => v.toFixed(1)).join(" ") : "—";
   }
   const canvas = $("horizon");

@@ -146,7 +146,13 @@ final class HubClient: Sendable {
       case .failure(let error):
         self.fail(error, generation: generation)
       case .success(.string(let text)):
-        self.state.withLock { $0.onCommand }?(text)
+        // Answered here, off the main actor, so the hub's clock estimate is not delayed by UI work.
+        if let command = HubCommand(json: text), command.name == "ping" {
+          let phoneMs = Int(Date().timeIntervalSince1970 * 1000)
+          self.sendJSON(["type": "pong", "hub_ms": command.int("hub_ms") ?? 0, "phone_ms": phoneMs])
+        } else {
+          self.state.withLock { $0.onCommand }?(text)
+        }
         self.receive(task, generation: generation)
       case .success:
         self.receive(task, generation: generation)

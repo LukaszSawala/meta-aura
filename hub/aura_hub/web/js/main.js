@@ -51,7 +51,7 @@ hub.on("json", (m) => {
       views.addPhoto(m);
       break;
     case "motion":
-      if (m.phone === state.selected) media.drawAttitude(m.q, m.accel);
+      if (m.phone === state.selected) media.drawAttitude(m.pose, m.accel);
       break;
     case "input":
       if (m.phone === state.selected) views.renderInput(m);

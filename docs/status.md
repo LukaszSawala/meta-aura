@@ -28,7 +28,7 @@ T1–T5 and the 2026-11-29 log rows were measured with the earlier prototype (Me
 
 | Test | Procedure | Pass |
 |---|---|---|
-| T6 Motion (Inputs passed, see log) | dashboard: Connect glasses, Start motion, move your head | Events shows `motion receiving` with the fields the glasses send; sample count rises; pitch/roll change |
+| T6 Motion (Inputs passed, see log) | Start motion; look level, then up, then tilt your head to the right shoulder, then turn to face north (phone compass) | level ≈ 0/0; looking up gives pitch > 0; note roll's sign; heading ≈ 0 facing north, or "no magnetometer"; paste the Events line `motion receiving` |
 | T7 glasses battery drain | A: 720p 24 fps stream, phone locked, 45–60 min. B: session on, stream off, 60 min | %/hour for A and B from `data/telemetry.csv` |
 | T8 photo delay | 5 photos with the stream off, 5 with it on | `elapsed_ms` per photo on the dashboard cards |
 | T9 idle survival | phone locked, session on, stream off, ≥ 1 h | Phone pill never turns "silent" |
@@ -43,4 +43,6 @@ T1–T5 and the 2026-11-29 log rows were measured with the earlier prototype (Me
 | 2026-11-29 | L | T6 Motion | unclear | attached and started, dashboard showed nothing; the prototype drew only orientation quaternions and did not count samples |
 | 2026-11-29 | L | T11 microphone | fail | status never reported mic on; WAV was 44 bytes (header only); the app was in the background the whole time |
 | 2026-11-29 | L | T11 microphone | pass | second run of the prototype; foreground/background state not recorded |
+| 2026-11-29 | L | T6 Motion (AuraBridge) | partial | samples arrive; no orientation quaternion (yaw shown as n/a); accel looking level (-9.7, -0.3, -0.8): gravity on -X, opposite sign to Meta's BirdSpotter note. Pose now computed in `hub/aura_hub/head.py`; pitch/roll signs and heading unverified |
+| 2026-11-29 | L | dashboard latency | wrong | showed negative values: it subtracted phone and hub clocks. Now offset-corrected via ping/pong (± half the round trip) |
 | 2026-11-29 | L | battery, mixed use | 96% → 90% in 15 min | session on throughout, ~2.4 min streaming at 720p, motion on ~10 min; not a clean T7 |

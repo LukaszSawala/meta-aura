@@ -40,7 +40,10 @@ export function renderPhones() {
   $("m-kbps").textContent = stats.video_kbps ? stats.video_kbps.toLocaleString() : "—";
   $("m-fps").textContent = stats.decoded_fps ? stats.decoded_fps.toFixed(1) : "—";
   $("m-size").textContent = stats.size ? `fps · ${stats.size[0]}×${stats.size[1]}` : "fps";
-  $("m-lat").textContent = stats.latency_ms ?? "—";
+  const known = stats.network_ms != null && stats.decode_ms != null;
+  $("m-lat").textContent = known ? stats.network_ms + stats.decode_ms : "—";
+  const spread = stats.rtt_ms != null ? `±${Math.ceil(stats.rtt_ms / 2)}` : "";
+  $("m-latparts").textContent = known ? `ms · network ${stats.network_ms}${spread} · decode ${stats.decode_ms}` : "ms";
   $("btn-record").classList.toggle("on", !!phone?.recording);
   $("btn-record").textContent = phone?.recording ? "Stop recording" : "Record WAV";
   $("viewfinder").classList.toggle("live", (stats.decoded_fps ?? 0) > 0);

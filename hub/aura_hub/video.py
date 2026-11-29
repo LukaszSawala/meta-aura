@@ -29,8 +29,9 @@ class VideoPipeline:
         self.size: tuple[int, int] | None = None
         self.decoded = 0
         self.dropped = 0
+        self.pipeline_ms: float | None = None  # unit received -> preview JPEG ready
         self._codec = av.CodecContext.create("hevc", "r")
-        self._queue: asyncio.Queue[bytes] = asyncio.Queue()
+        self._queue: asyncio.Queue[tuple[bytes, float]] = asyncio.Queue()
         self._synced = False
         self._last_preview = 0.0
         self._task = asyncio.ensure_future(self._run())
@@ -38,7 +39,8 @@ class VideoPipeline:
     def submit(self, access_unit: bytes, keyframe: bool) -> None:
         if self._queue.qsize() >= MAX_BACKLOG:
             self.dropped += self._queue.qsize()
-            self._queue = asyncio.Queue()
+            while not self._queue.empty():  # drain in place: _run is awaiting this queue object
+                self._queue.get_nowait()
             self._synced = False
             log.warning("video backlog exceeded; waiting for the next keyframe")
         if not self._synced:
@@ -46,14 +48,14 @@ class VideoPipeline:
                 self.dropped += 1
                 return
             self._synced = True
-        self._queue.put_nowait(access_unit)
+        self._queue.put_nowait((access_unit, time.monotonic()))
 
     def close(self) -> None:
         self._task.cancel()
 
     async def _run(self) -> None:
         while True:
-            unit = await self._queue.get()
+            unit, received_at = await self._queue.get()
             try:
                 frames = await asyncio.to_thread(self._decode, unit)
             except av.error.FFmpegError as exc:
@@ -69,6 +71,7 @@ class VideoPipeline:
             if self.preview_fps > 0 and now - self._last_preview >= 1 / self.preview_fps:
                 self._last_preview = now
                 jpeg = await asyncio.to_thread(self._encode, self.latest)
+                self.pipeline_ms = (time.monotonic() - received_at) * 1000
                 await self.on_preview(jpeg, *self.size)
 
     def _decode(self, unit: bytes) -> list[av.VideoFrame]:

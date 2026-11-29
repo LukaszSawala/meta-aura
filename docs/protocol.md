@@ -28,13 +28,14 @@ The first message must be `hello`, or the hub closes the socket.
 | type | Fields |
 |---|---|
 | `hello` | `protocol`, `phone_id` (stable per install), `name` (testbed name) |
-| `status` | every 2 s and after each change: `session`, `stream`, `resolution`, `fps`, `mic`, `photo_pending`, `glasses{available,name,link,battery,charging,thermal,worn}`, `handset{battery,charging,low_power,app}`, `sensors{motion,inputs,motion_linked,inputs_linked}` |
+| `status` | every 2 s and after each change: `session`, `stream`, `resolution`, `fps`, `mic`, `photo_pending`, `glasses{available,name,link,battery,charging,thermal,worn}`, `handset{battery,charging,low_power,app}`, `sensors{motion,inputs,motion_linked,inputs_linked,motion_samples}` |
 | `photo_started` | `one_shot`: true if the stream was off |
 | `photo` | `bytes`, `width`, `height`, `one_shot`, `elapsed_ms` (request to arrival) |
 | `photo_error`, `error` | `message` |
 | `capability` | `name` (`motion`/`inputs`), `result`, `detail` |
-| `motion` | `q` [x,y,z,w], `accel`, `gyro`, `source`, `t_ms` |
+| `motion` | `accel`, `gyro`, `mag`, `q` [x,y,z,w], each only if the glasses send it; `source`, `t_ms` |
 | `input` | `event`, `capture_short_press` |
+| `pong` | `hub_ms` (copied from `ping`), `phone_ms` (phone clock when answering) |
 
 ## Hub → phone commands
 
@@ -51,6 +52,7 @@ The first message must be `hello`, or the hub closes the socket.
 | `motion_start` / `motion_stop` | `hz` | experimental |
 | `inputs_start` / `inputs_stop` | — | experimental |
 | `status` | — | send a status now |
+| `ping` | `hub_ms` | answer with `pong` at once; sent every 5 s to estimate the phone-hub clock offset |
 
 ## Dashboard → hub JSON
 
@@ -62,3 +64,6 @@ The first message must be `hello`, or the hub closes the socket.
 | `{"hub": "record", "phone": id, "on": bool}` | record that phone's mic to `data/audio/` |
 
 Hub → dashboard JSON: `hub` (phones and settings, every 1 s), every phone event with a `phone` field added, `photo_saved`, `history`, `history_point`, `log`.
+The hub adds `pose` {`pitch`, `roll`, `heading`} in degrees to each `motion` event (`aura_hub/head.py`).
+
+`hub.phones[].stats` latency fields: `network_ms` (phone send → hub receive, clock-offset corrected; error up to ±`rtt_ms`/2), `decode_ms` (hub receive → preview ready), `rtt_ms`. Neither includes glasses → phone; status.md T4 measures end to end.

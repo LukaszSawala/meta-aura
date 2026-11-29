@@ -11,6 +11,7 @@ One job per file. Extend the file that owns the job; do not add a second path fo
 | `hub/aura_hub/server.py` | routing between phones and dashboards; per-phone state; button actions |
 | `hub/aura_hub/protocol.py` | binary packet format (hub side) |
 | `hub/aura_hub/video.py` | HEVC decode and dashboard previews |
+| `hub/aura_hub/head.py` | head pose from accelerometer and magnetometer; the glasses' axis convention |
 | `hub/aura_hub/storage.py` | everything written to `data/` |
 | `hub/aura_hub/web/js/main.js` | dashboard wiring: messages to state, controls to commands |
 | `hub/aura_hub/web/js/views.js` | dashboard rendering (no sending) |

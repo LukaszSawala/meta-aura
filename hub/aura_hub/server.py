@@ -11,7 +11,7 @@ from pathlib import Path
 
 from aiohttp import WSMsgType, web
 
-from . import protocol
+from . import head, protocol
 from .protocol import Kind
 from .storage import DataStore
 from .video import VideoPipeline
@@ -22,6 +22,7 @@ WEB_DIR = Path(__file__).resolve().parent / "web"
 HELLO_TIMEOUT_S = 5
 TICK_TASK = web.AppKey("tick", asyncio.Task)
 HISTORY_EVERY_S = 30
+CLOCK_SYNC_EVERY_S = 5
 
 
 class Dashboard:
@@ -78,7 +79,12 @@ class Phone:
         self.history: deque[dict] = deque(maxlen=2000)
         self.history_at = 0.0
         self.video = VideoPipeline(self._on_preview, preview_fps=hub.settings["preview_fps"])
-        self.stats = {"video_kbps": 0.0, "decoded_fps": 0.0, "latency_ms": None, "size": None, "dropped": 0}
+        self.stats = {"video_kbps": 0.0, "decoded_fps": 0.0, "network_ms": None, "decode_ms": None,
+                      "rtt_ms": None, "size": None, "dropped": 0}
+        # Phone clock minus hub clock, from the ping with the lowest round trip of the last 10.
+        self.clock_samples: deque[tuple[float, float]] = deque(maxlen=10)
+        self.clock_offset_ms: float | None = None
+        self.clock_task = asyncio.ensure_future(self._sync_clock())
         self._bytes = 0
         self._decoded_mark = 0
         self._window_start = time.monotonic()
@@ -92,8 +98,10 @@ class Phone:
         self.stats["decoded_fps"] = round((self.video.decoded - self._decoded_mark) / elapsed, 1)
         self.stats["size"] = self.video.size
         self.stats["dropped"] = self.video.dropped
+        decode = self.video.pipeline_ms
+        self.stats["decode_ms"] = round(decode) if decode is not None and self._bytes else None
         if self._bytes == 0:
-            self.stats["latency_ms"] = None
+            self.stats["network_ms"] = None
         self._bytes = 0
         self._decoded_mark = self.video.decoded
         self._window_start = time.monotonic()
@@ -107,9 +115,28 @@ class Phone:
         if not self.ws.closed:
             await self.ws.send_str(json.dumps(command))
 
+    async def _sync_clock(self) -> None:
+        while not self.ws.closed:
+            await self.send({"cmd": "ping", "hub_ms": protocol.now_ms()})
+            await asyncio.sleep(CLOCK_SYNC_EVERY_S)
+
+    def _clock_sample(self, pong: dict) -> None:
+        sent, phone_ms = pong.get("hub_ms"), pong.get("phone_ms")
+        if not isinstance(sent, (int, float)) or not isinstance(phone_ms, (int, float)):
+            return
+        rtt = protocol.now_ms() - sent
+        self.clock_samples.append((rtt, phone_ms - (sent + rtt / 2)))
+        best_rtt, self.clock_offset_ms = min(self.clock_samples)
+        self.stats["rtt_ms"] = round(best_rtt)
+
     def on_text(self, event: dict) -> None:
         kind = event.get("type")
-        if kind == "status":
+        if kind == "pong":
+            self._clock_sample(event)
+            return
+        if kind == "motion":
+            event = {**event, "pose": head.pose(event.get("accel"), event.get("mag"))}
+        elif kind == "status":
             self.status, self.status_at = event, time.time()
             self.hub.store.log_status(self.id, event, self.stats["video_kbps"], self.stats["decoded_fps"])
             self._record_history(event)
@@ -135,7 +162,8 @@ class Phone:
         if packet.kind == Kind.VIDEO:
             keyframe, unit = protocol.parse_video(packet.payload)
             self._bytes += len(unit)
-            self.stats["latency_ms"] = protocol.now_ms() - packet.sent_at_ms
+            if self.clock_offset_ms is not None:
+                self.stats["network_ms"] = round(protocol.now_ms() - (packet.sent_at_ms - self.clock_offset_ms))
             self.video.submit(unit, keyframe)
         elif packet.kind == Kind.PHOTO:
             self._save_photo(packet.payload)
@@ -173,6 +201,7 @@ class Phone:
             self.hub.note(f"{self.name}: saved {self.recording_path.name}")
 
     def close(self) -> None:
+        self.clock_task.cancel()
         self.video.close()
         self.set_recording(False)
 

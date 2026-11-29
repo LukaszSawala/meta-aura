@@ -71,3 +71,23 @@ async def test_rejects_old_protocol(client):
     await hello(phone_ws, version=1)
     message = await phone_ws.receive()
     assert message.type.name in ("CLOSE", "CLOSED")
+
+
+async def test_clock_offset_corrects_network_latency(client):
+    phone_ws = await client.ws_connect("/phone")
+    await hello(phone_ws)
+    skew = 5000  # phone clock 5 s ahead of the hub
+    ping = await next_matching(phone_ws, lambda m: isinstance(m.data, str) and '"ping"' in m.data)
+    hub_ms = json.loads(ping.data)["hub_ms"]
+    await phone_ws.send_str(json.dumps({"type": "pong", "hub_ms": hub_ms, "phone_ms": protocol.now_ms() + skew}))
+
+    fake = FakePhone("t")
+    fake.state["resolution"] = "low"
+    fake.open_encoder()
+    unit, keyframe = fake.next_access_unit()[0]
+    await phone_ws.send_bytes(protocol.pack(Kind.VIDEO, protocol.video_payload(unit, keyframe), protocol.now_ms() + skew))
+    dash = await client.ws_connect("/ui")
+    state = await next_matching(dash, lambda m: isinstance(m.data, str) and '"type": "hub"' in m.data and '"network_ms": ' in m.data and '"network_ms": null' not in m.data)
+    stats = json.loads(state.data)["phones"][0]["stats"]
+    # Without the correction this would read ~5000 ms; what remains is bounded by half the round trip.
+    assert abs(stats["network_ms"]) <= stats["rtt_ms"] / 2 + 20

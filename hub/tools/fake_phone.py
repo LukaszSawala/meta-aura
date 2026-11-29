@@ -1,8 +1,8 @@
 """Simulated iPhone bridge: speaks protocol v2 with real HEVC video, so the hub and
 dashboard can be developed and tested without glasses.
 
-    uv run fake-phone                       # connects to ws://127.0.0.1:8765/phone
-    uv run fake-phone --url ws://HOST:8765/phone --name "Test rig"
+    uv run python -m tools.fake_phone                      # connects to ws://127.0.0.1:8765/phone
+    uv run python -m tools.fake_phone --url ws://HOST:8765/phone --name "Test rig"
 """
 
 from __future__ import annotations

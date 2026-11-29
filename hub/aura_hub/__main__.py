@@ -1,4 +1,4 @@
-"""Entry point: `uv run aura-hub` (or `python -m aura_hub`)."""
+"""Entry point: `uv run python -m aura_hub` from hub/."""
 
 from __future__ import annotations
 

@@ -4,7 +4,7 @@ Runs on the main machine. Needs [uv](https://docs.astral.sh/uv/getting-started/i
 
 ```
 cd hub
-uv run aura-hub
+uv run python -m aura_hub
 ```
 
 It prints:
@@ -20,8 +20,8 @@ Options: `--port 9000`, `--data <folder>`.
 ## Without glasses
 
 ```
-uv run fake-phone                      # in a second terminal
-uv run fake-phone --name "Rig 2"       # a second simulated testbed
+uv run python -m tools.fake_phone                    # in a second terminal
+uv run python -m tools.fake_phone --name "Rig 2"     # a second simulated testbed
 ```
 
 The simulator streams real HEVC video and answers every command.

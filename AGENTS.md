@@ -38,6 +38,6 @@ One job per file. Extend the file that owns the job; do not add a second path fo
 
 | Change | Check |
 |---|---|
-| hub or dashboard | `cd hub && uv run pytest` passes; for UI, run `uv run aura-hub` and `uv run fake-phone`, then look at http://localhost:8765 |
+| hub or dashboard | `cd hub && uv run pytest` passes; for UI, run `uv run python -m aura_hub` and `uv run python -m tools.fake_phone`, then look at http://localhost:8765 |
 | iPhone app | `ios/scripts/bootstrap.sh`, then build in Xcode. Without a Mac, say the change is unbuilt. |
 | behaviour on real glasses | record the result in `docs/status.md` |

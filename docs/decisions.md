@@ -52,6 +52,13 @@ Each entry: the choice, the evidence, and what would reverse it.
 - Left/right uses the gyroscope integrated about the vertical (smooth, drifts; Re-center resets it), else the compass. No compass seen on testbed L yet (T6).
 - Reverse if T15 drift exceeds ±10 % per minute: fuse in the compass if the glasses have one.
 
+## D11 The hub counts repeat presses
+
+- The SDK reports capture-button single, double and hold (`CapturePressType` in Meta's BirdSpotter sample) and touchpad taps as single `select` events; it has no triple.
+- The hub adds up presses less than 0.4 s apart, so double and triple work for both the button and the touchpad.
+- Cost: when a higher count is bound, a single press waits 0.4 s. With none bound it acts at once.
+- 0.4 s is untested against real tapping speed; change `REPEAT_WINDOW_S` in `gestures.py`.
+
 ## D10 Prompts spoken by iOS text-to-speech
 
 - The SDK has no speaker API; MWDATSpeech (1.1.0) only transcribes.

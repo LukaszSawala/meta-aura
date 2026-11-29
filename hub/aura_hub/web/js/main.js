@@ -57,10 +57,13 @@ hub.on("json", (m) => {
       views.addPhoto(m);
       break;
     case "motion":
-      if (m.phone === state.selected) media.drawHead(m.head, m.accel);
+      if (m.phone === state.selected && m.head) media.drawHead(m.head, m.accel);
       break;
     case "input":
       if (m.phone === state.selected) views.renderInput(m);
+      break;
+    case "gesture":
+      if (m.phone === state.selected) views.renderGesture(m);
       break;
     case "log":
       views.log(m);
@@ -118,7 +121,11 @@ $("btn-listen").onclick = async () => {
   $("btn-listen").textContent = listening ? "Mute" : "Listen";
 };
 $("btn-record").onclick = () => hub.send({ hub: "record", phone: state.selected, on: !$("btn-record").classList.contains("on") });
-$("btn-motion").onclick = () => command($("btn-motion").textContent.startsWith("Stop") ? "motion_stop" : "motion_start", { hz: 15 });
+$("btn-motion").onclick = () => command($("btn-motion").textContent.startsWith("Stop") ? "motion_stop" : "motion_start", { hz: 30 });
+$("more-gestures").onclick = () => {
+  const open = $("bindings").classList.toggle("expanded");
+  $("more-gestures").textContent = open ? "− basic gestures only" : "+ triple, swipes and other gestures";
+};
 $("btn-inputs").onclick = () => command($("btn-inputs").textContent.startsWith("Disable") ? "inputs_stop" : "inputs_start");
 $("clear-log").onclick = () => ($("log").innerHTML = "");
 

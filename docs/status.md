@@ -7,7 +7,7 @@ Update this file when a test runs. Every number has a date and a testbed.
 | Part | State |
 |---|---|
 | Hub + dashboard | works with the simulator: 2 testbeds at once, HEVC decode, photos, mic, motion, button action; `uv run pytest` passes |
-| AuraBridge app | builds (Xcode 26.4) and runs on testbed L since 2026-11-29; changes after commit 8c54c95 are unbuilt (protocol 3, speech, gestures, new screen) |
+| AuraBridge app | commit 867152c (protocol 3, speech, gestures, new screen) builds and runs on testbed L, 2026-11-29 |
 | Video path | changed from "phone decodes + sends JPEG" (measured below) to "phone forwards HEVC, hub decodes" (unmeasured, T10) |
 
 ## Measured
@@ -28,16 +28,15 @@ T1–T5 and the 2026-11-29 log rows were measured with the earlier prototype (Me
 
 | Test | Procedure | Pass |
 |---|---|---|
-| T6 Motion (Inputs passed, see log) | Start motion; look level, then up, then tilt your head to the right shoulder, then turn to face north (phone compass) | level ≈ 0/0; looking up gives pitch > 0; note roll's sign; heading ≈ 0 facing north, or "no magnetometer"; paste the Events line `motion receiving` |
+| T6 Motion: roll and compass | Start tracking; tilt your head to the right shoulder; then face north (phone compass) | note roll's sign; heading ≈ 0 facing north, or "no compass" |
 | T7 glasses battery drain | A: 720p 24 fps stream, phone locked, 45–60 min. B: session on, stream off, 60 min | %/hour for A and B from `data/telemetry.csv` |
 | T8 photo delay | 5 photos with the stream off, 5 with it on | `elapsed_ms` per photo on the dashboard cards |
 | T9 idle survival | phone locked, session on, stream off, ≥ 1 h | Phone pill never turns "silent" |
 | T10 HEVC forwarding | stream 720p 24 fps with AuraBridge | dashboard shows decoded fps ≥ 20, kbit/s, latency vs T4 |
 | T11 microphone | A: Mic with the app open. B: lock the phone, then Mic | waveform moves; Record WAV gives a file > 44 bytes; for a failure, the error text in Events |
-| T12 sensors without a stream | Disconnect; on the dashboard press Start tracking only | session reaches started, motion samples count up, camera stays stopped |
-| T13 speech on the glasses | A: Ping glasses with the app open. B: phone locked, Calibrate from the dashboard | heard in the glasses; Events `said … via` names the glasses; for B, whether iOS speaks from the background |
-| T14 gesture names | Enable buttons; press capture, tap, swipe each way, long-press | every gesture appears in Glasses controls; note the names and sources |
-| T15 gyro yaw | Calibrate, then turn your head 90° left and back 10 times | control x returns to within ±10 % of 0 (drift); note yaw degrees vs the real 90° (gyro units are assumed rad/s) |
+| T13 speech on the glasses | A: Ping glasses with the app open. B: phone locked, Calibrate from the dashboard | heard in the glasses; the phone shows "Spoke … via" naming the glasses; for B, whether iOS speaks from the background |
+| T14 gesture names | Enable buttons; on the button: click, double, hold; on the touchpad: tap, double tap, tap and hold, swipe each way | which rows get a green dot; for anything else, the raw name in the box under the table |
+| T15 gyro drift | Re-center; sit still 60 s; then turn your head 90° left and back 10 times | left/right after each: within ±10 % of 0. Send the `data/motion/` file for analysis |
 
 ## Results log
 
@@ -50,3 +49,9 @@ T1–T5 and the 2026-11-29 log rows were measured with the earlier prototype (Me
 | 2026-11-29 | L | T6 Motion (AuraBridge) | partial | samples arrive; no orientation quaternion (yaw shown as n/a); accel looking level (-9.7, -0.3, -0.8): gravity on -X, opposite sign to Meta's BirdSpotter note. Pose now computed in `hub/aura_hub/head.py`; pitch/roll signs and heading unverified |
 | 2026-11-29 | L | dashboard latency | wrong | showed negative values: it subtracted phone and hub clocks. Now offset-corrected via ping/pong (± half the round trip) |
 | 2026-11-29 | L | battery, mixed use | 96% → 90% in 15 min | session on throughout, ~2.4 min streaming at 720p, motion on ~10 min; not a clean T7 |
+| 2026-11-29 | L | AuraBridge 867152c build | pass | built and ran; Ping glasses, live phone screen, "log only" binding all worked |
+| 2026-11-29 | L | T12 sensors without a stream | pass | telemetry 21:00–21:25: 97 status rows (~3 min) with session started, camera stopped, motion receiving, buttons active |
+| 2026-11-29 | L | T6 Motion fields | partial | first sample has accel only; later samples carry gyro (calibration recorded yaw from gyro); no compass seen |
+| 2026-11-29 | L | T6 pitch sign | resolved | calibrated full up = -44.8°, down = +42.0° under "up is -accel": the sign was wrong. Now up is +accel, as in Meta's GlassesAim.swift; saved calibrations are converted |
+| 2026-11-29 | L | head tracking | drift | after ~15 head movements left/right had drifted; Re-center fixed it. Then: 15 Hz, rectangle integration. Now 30 Hz, trapezoid, raw samples logged (T15) |
+| 2026-11-29 | L | battery, mixed use | 76% → 51% in 67 min | 20:18–21:25, session mostly on, camera mostly off, motion and buttons on part of the time (telemetry.csv) |

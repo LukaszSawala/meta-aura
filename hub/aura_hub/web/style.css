@@ -197,6 +197,11 @@ canvas#wave { display: block; width: 100%; height: 72px; }
 .bindings td:last-child { text-align: right; }
 .bindings small { color: var(--muted); margin-left: 6px; }
 .bindings tr.hit td { animation: blink 0.7s; }
+.bindings th { text-align: left; padding: 14px 0 4px; font-size: 11px; font-weight: 500; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.bindings tr.extra { display: none; }
+.bindings.expanded tr.extra { display: table-row; }
+.bindings .seen { display: inline-block; width: 6px; height: 6px; margin-left: 8px; border-radius: 50%; background: var(--ok); vertical-align: middle; }
+.link.more { margin-top: 8px; padding: 0; font-size: 12.5px; }
 .last { margin-top: 14px; padding: 10px 12px; border-radius: 10px; background: var(--card-2); font-size: 12px; color: var(--ink-2); word-break: break-word; }
 .last.blink { animation: blink 0.7s; }
 @keyframes blink { from { box-shadow: inset 0 0 0 1px var(--accent); } }

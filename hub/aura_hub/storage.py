@@ -24,7 +24,8 @@ class DataStore:
         self.root = root
         self.photos = root / "photos"
         self.audio = root / "audio"
-        for path in (self.root, self.photos, self.audio):
+        self.motion = root / "motion"
+        for path in (self.root, self.photos, self.audio, self.motion):
             path.mkdir(parents=True, exist_ok=True)
         telemetry = root / "telemetry.csv"
         is_new = not telemetry.exists()
@@ -71,6 +72,9 @@ class DataStore:
         recording.setframerate(sample_rate)
         return recording, path
 
+    def open_motion_log(self, phone: str) -> MotionLog:
+        return MotionLog(self.motion / f"{stamp()}_{phone}.csv")
+
     def read_json(self, name: str) -> dict:
         """Settings and calibration that survive a hub restart; {} if missing or unreadable."""
         try:
@@ -86,3 +90,28 @@ class DataStore:
 
     def close(self) -> None:
         self._csv_file.close()
+
+
+class MotionLog:
+    """Every motion sample as received, for offline analysis (drift, sample rate, which fields arrive)."""
+
+    FIELDS = ["phone_ms", "hub_ms", "ax", "ay", "az", "gx", "gy", "gz", "mx", "my", "mz"]
+
+    def __init__(self, path: Path) -> None:
+        self.path = path
+        self._file = path.open("w", newline="", encoding="utf-8")
+        self._csv = csv.writer(self._file)
+        self._csv.writerow(self.FIELDS)
+        self._rows = 0
+
+    def write(self, sample: dict, hub_ms: int) -> None:
+        values = [sample.get("t_ms"), hub_ms]
+        for key in ("accel", "gyro", "mag"):
+            values += sample.get(key) or ["", "", ""]
+        self._csv.writerow(values)
+        self._rows += 1
+        if self._rows % 30 == 0:  # ~1-2 s at 15-30 Hz; a crash loses at most that
+            self._file.flush()
+
+    def close(self) -> None:
+        self._file.close()

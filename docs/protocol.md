@@ -64,17 +64,17 @@ The first message must be `hello`, or the hub closes the socket.
 |---|---|
 | `{"phone": id, "cmd": ...}` | forwarded to that phone without `phone` |
 | `{"hub": "watch", "phone": id}` | this tab receives that phone's preview and audio |
-| `{"hub": "settings", "preview_fps": n, "bindings": {gesture: action}}` | either field optional; bindings merge into the saved ones. Actions: `photo`, `toggle_stream`, `toggle_mic`, `recenter`, `calibrate`, `none` (removes the binding). Saved to `data/settings.json` |
+| `{"hub": "settings", "preview_fps": n, "bindings": {gesture: action}}` | either field optional; bindings merge into the saved ones. Gesture keys come from the hub's catalog (`aura_hub/gestures.py`: `button:1`, `button:2`, `button:3`, `button:hold`, `touch:1`…`touch:3`, `touch:hold`, `swipe:<dir>`) or are raw names the catalog does not cover. Actions: `photo`, `toggle_stream`, `toggle_mic`, `recenter`, `calibrate`, `none` (removes the binding). Saved to `data/settings.json` |
 | `{"hub": "calibrate", "phone": id, "action": a}` | `start`, `confirm`, `cancel`, `recenter`. Saved per phone to `data/calibration.json` |
 | `{"hub": "record", "phone": id, "on": bool}` | record that phone's mic to `data/audio/` |
 
-Hub → dashboard JSON: `hub` (every 1 s: `settings`, `actions`, `gestures` [{gesture, source}], `phones` with `calibration` {active, step, index, total, message, centered, calibrated, calibrated_at}), every phone event with a `phone` field added, `photo_saved`, `history`, `history_point`, `log`.
+Hub → dashboard JSON: `hub` (every 1 s: `settings`, `actions`, `gestures` [{group, items: [{key, label, basic, seen}]}], `phones` with `calibration` {active, step, index, total, message, centered, calibrated, calibrated_at}), every phone event with a `phone` field added, `gesture` {key, action} once repeat presses are counted, `photo_saved`, `history`, `history_point`, `log`.
 
 The hub adds `head` to each `motion` event (`aura_hub/head.py`), degrees unless noted:
 
 | Field | Meaning |
 |---|---|
-| `pitch`, `roll` | from gravity; pitch > 0 looking up (sign unverified on glasses, status.md T6) |
+| `pitch`, `roll` | from gravity; pitch > 0 looking up (testbed L, 2026-11-29) |
 | `heading` | compass, 0 = magnetic north; null without a magnetometer |
 | `yaw`, `yaw_source` | `gyro` (integrated, 0 at the last center) or `compass`; null if neither |
 | `rel` | pitch, yaw, roll minus the "straight ahead" pose; null before the first center |

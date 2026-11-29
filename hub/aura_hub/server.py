@@ -12,7 +12,7 @@ from pathlib import Path
 
 from aiohttp import WSMsgType, web
 
-from . import head, protocol
+from . import gestures, head, protocol
 from .protocol import Kind
 from .storage import DataStore
 from .video import VideoPipeline
@@ -25,7 +25,8 @@ TICK_TASK = web.AppKey("tick", asyncio.Task)
 HISTORY_EVERY_S = 30
 CLOCK_SYNC_EVERY_S = 5
 ACTIONS = ("photo", "toggle_stream", "toggle_mic", "recenter", "calibrate", "none")
-DEFAULT_SETTINGS = {"preview_fps": 15, "bindings": {"capture:shortPress": "photo"}}
+DEFAULT_SETTINGS = {"preview_fps": 15, "bindings": gestures.DEFAULT_BINDINGS}
+MOTION_HZ = 30  # gyro yaw is integrated between samples; more samples, less error on fast turns
 SENSOR_OFF = (None, "off", "error", "unavailable", "ended")
 
 
@@ -99,6 +100,8 @@ class Phone:
         self.clock_offset_ms: float | None = None
         self.clock_task = spawn(self._sync_clock())
         self.head = head.HeadTracker(hub.calibrations.get(phone_id))
+        self.presses = gestures.PressCounter(lambda key: hub.run_gesture(self, key), lambda: hub.settings["bindings"])
+        self.motion_log = None
         self._bytes = 0
         self._decoded_mark = 0
         self._window_start = time.monotonic()
@@ -153,6 +156,9 @@ class Phone:
             self._clock_sample(event)
             return
         if kind == "motion":
+            if self.motion_log is None:
+                self.motion_log = self.hub.store.open_motion_log(self.id)
+            self.motion_log.write(event, protocol.now_ms())
             event = {**event, "head": self.head.update(event, time.monotonic())}
         elif kind == "status":
             self.status, self.status_at = event, time.time()
@@ -168,10 +174,10 @@ class Phone:
             failed = event.get("result") in ("error", "unavailable", "not_linked")
             self.hub.note(f"{self.name}: {event.get('name')} {event.get('result')}{detail}", "error" if failed else "info")
         elif kind == "input":
-            gesture = event.get("gesture")
-            if gesture and not gesture.startswith("drag:"):
-                self.hub.note(f"{self.name}: input {gesture} ({event.get('source', '?')})")
-                spawn(self.hub.on_gesture(self, gesture, event.get("source")))
+            raw = event.get("gesture")
+            if raw and not raw.startswith("drag:"):
+                self.hub.note(f"{self.name}: input {raw} ({event.get('source', '?')})")
+                spawn(self.hub.on_gesture(self, raw, event.get("source")))
         elif kind == "said":
             self.hub.note(f"{self.name}: said \"{event.get('text')}\" via {event.get('route') or 'no audio output'}")
         self.hub.to_dashboards({**event, "phone": self.id})
@@ -232,6 +238,8 @@ class Phone:
             self.hub.note(f"{self.name}: saved {self.recording_path.name}")
 
     def close(self) -> None:
+        if self.motion_log is not None:
+            self.motion_log.close()
         self.clock_task.cancel()
         self.video.close()
         self.set_recording(False)
@@ -244,8 +252,10 @@ class Hub:
         self.dashboards: set[Dashboard] = set()
         saved = self.store.read_json("settings.json")
         self.settings = {**DEFAULT_SETTINGS, **{k: v for k, v in saved.items() if k in DEFAULT_SETTINGS}}
+        self.settings["bindings"] = gestures.migrate(self.settings["bindings"])
         self.calibrations: dict[str, dict] = self.store.read_json("calibration.json")
-        self.gestures: dict[str, str | None] = {}  # gesture -> source, every gesture seen since the hub started
+        self.seen: set[str] = set()  # gesture keys that fired since the hub started
+        self.other: dict[str, str | None] = {}  # raw gestures outside the catalog -> source
         self.events: deque[dict] = deque(maxlen=300)
 
     # --- fan-out ---
@@ -267,10 +277,19 @@ class Hub:
         self.to_dashboards(entry)
 
     def state(self) -> dict:
-        known = {**{g: None for g in self.settings["bindings"]}, **self.gestures}
-        return {"type": "hub", "settings": self.settings, "actions": ACTIONS,
-                "gestures": [{"gesture": g, "source": known[g]} for g in sorted(known)],
+        return {"type": "hub", "settings": self.settings, "actions": ACTIONS, "gestures": self.gesture_groups(),
                 "phones": [p.summary() for p in self.phones.values()]}
+
+    def gesture_groups(self) -> list[dict]:
+        groups = [{"group": name, "items": [{"key": k, "label": label, "basic": basic, "seen": k in self.seen}
+                                            for k, label, basic in items]}
+                  for name, items in gestures.CATALOG.items()]
+        other = {**{k: None for k in self.settings["bindings"] if k not in gestures.KNOWN}, **self.other}
+        if other:
+            groups.append({"group": "Other", "items": [
+                {"key": k, "label": k + (f" ({other[k]})" if other[k] else ""), "basic": False, "seen": k in self.seen}
+                for k in sorted(other)]})
+        return groups
 
     # --- phones ---
 
@@ -314,13 +333,26 @@ class Hub:
                 self.to_dashboards(self.state())
         return ws
 
-    async def on_gesture(self, phone: Phone, gesture: str, source: str | None) -> None:
-        if gesture not in self.gestures:
-            self.gestures[gesture] = source
-            self.to_dashboards(self.state())
-        if phone.head.step is not None and gesture != "back":
+    async def on_gesture(self, phone: Phone, raw: str, source: str | None) -> None:
+        kind = gestures.classify(raw, source)
+        if kind is None:
+            return
+        if phone.head.step is not None:
             return await self.calibrate(phone, "confirm")  # during calibration any press confirms the pose
-        action = self.settings["bindings"].get(gesture, "none")
+        if isinstance(kind, tuple):
+            return await phone.presses.press(*kind)
+        if kind not in gestures.KNOWN and kind not in self.other:
+            self.other[kind] = source
+        await self.run_gesture(phone, kind)
+
+    async def run_gesture(self, phone: Phone, key: str) -> None:
+        if key not in self.seen:
+            self.seen.add(key)
+            self.to_dashboards(self.state())
+        action = self.settings["bindings"].get(key, "none")
+        self.to_dashboards({"type": "gesture", "phone": phone.id, "key": key, "action": action})
+        if action != "none":
+            self.note(f"{phone.name}: {key} → {action}")
         if action == "photo":
             await phone.send({"cmd": "photo"})
         elif action == "toggle_stream":
@@ -336,7 +368,7 @@ class Hub:
         if action == "start":
             sensors = phone.status.get("sensors", {})
             if sensors.get("motion") in SENSOR_OFF:
-                await phone.send({"cmd": "motion_start", "hz": 15})
+                await phone.send({"cmd": "motion_start", "hz": MOTION_HZ})
             if sensors.get("inputs") in SENSOR_OFF:
                 await phone.send({"cmd": "inputs_start"})
             message = tracker.start()

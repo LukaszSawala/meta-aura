@@ -111,15 +111,15 @@ class FakePhone:
             await asyncio.sleep(1 / s["fps"] if s["stream"] == "streaming" else 0.05)
 
     def motion_sample(self) -> dict:
-        """Glasses frame (aura_hub/head.py): gravity on -X when level, +Z forward.
-        The head looks up/down +-25 deg and left/right +-40 deg."""
+        """Glasses frame as measured on testbed L (aura_hub/head.py): accel reads +9.8 along up, which is
+        -X when level; +Z forward. The head looks up/down +-25 deg and left/right +-40 deg."""
         t = time.monotonic()
         pitch, pitch_rate = math.radians(25 * math.sin(t / 2)), math.radians(25 / 2 * math.cos(t / 2))
         yaw_rate = math.radians(40 / 3 * math.cos(t / 3))
-        up = (math.cos(pitch), 0.0, math.sin(pitch))  # the vertical, seen from the glasses
+        up = (-math.cos(pitch), 0.0, math.sin(pitch))  # the vertical, seen from the glasses
         gyro = [yaw_rate * up[0], pitch_rate, yaw_rate * up[2]]  # rad/s: turning about up + nodding about Y
         return {"type": "motion", "source": "glasses", "t_ms": t * 1000,
-                "accel": [-9.8 * up[0], 0.0, -9.8 * up[2]], "gyro": gyro}
+                "accel": [9.8 * up[0], 0.0, 9.8 * up[2]], "gyro": gyro}
 
     async def handle(self, ws: aiohttp.ClientWebSocketResponse, command: dict) -> None:
         name, s = command.get("cmd"), self.state

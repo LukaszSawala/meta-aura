@@ -1,8 +1,9 @@
 """Head pose from the glasses' IMU, and the calibration that turns it into control percentages.
 
-Axes measured on real glasses, not documented by Meta:
-- +Z forward, Y lateral: Meta's BirdSpotter sample (Data/Location/GlassesAim.swift).
-- Up is -accel: testbed L (HSTN, SDK 1.1.0) read (-9.7, -0.3, -0.8) looking level on 2026-11-29.
+Axes, from Meta's BirdSpotter sample (Data/Location/GlassesAim.swift) and testbed L (HSTN, SDK 1.1.0):
+- +Z forward, Y lateral, and up is +accel (the accelerometer reads the reaction to gravity).
+- Testbed L reads (-9.7, -0.3, -0.8) looking level, so up is -X. Its 2026-11-29 calibration under the
+  earlier "up is -accel" guess put full up at -45 deg, confirming the sign flip (axes version 2).
 The SDK's orientation quaternion is ignored: its reference frame is undocumented.
 
 Yaw (left/right) comes from the gyroscope integrated about the vertical, else from the compass.
@@ -17,7 +18,8 @@ from collections import deque
 
 FORWARD = (0.0, 0.0, 1.0)
 LATERAL = (0.0, 1.0, 0.0)
-UP_SIGN = -1.0
+UP_SIGN = 1.0
+AXES = 2  # stored with each calibration; version 1 used UP_SIGN = -1
 
 STEPS = ("center", "up", "down", "left", "right")
 PROMPTS = {
@@ -78,6 +80,18 @@ def pose(accel: list[float] | None, mag: list[float] | None = None) -> dict | No
     return result
 
 
+def migrate(calibration: dict | None) -> dict:
+    """A version 1 calibration had pitch, roll and gyro yaw negated."""
+    calibration = dict(calibration or {})
+    if calibration and calibration.get("axes") != AXES:
+        for key in ("center_pitch", "center_roll", "up", "down", "left", "right"):
+            if key in calibration:
+                calibration[key] = -calibration[key]
+        calibration.pop("center_heading", None)  # the compass heading was mirrored; re-center to set it
+        calibration["axes"] = AXES
+    return calibration
+
+
 def axis(value: float, positive: float, negative: float) -> float:
     """-1..1: 1 at the `positive` extreme, -1 at the `negative` one (extremes are offsets from center)."""
     if value * positive > 0:
@@ -92,10 +106,12 @@ class HeadTracker:
 
     def __init__(self, calibration: dict | None = None) -> None:
         # center_pitch, center_roll, center_heading; up, down, left, right as offsets from center.
-        self.calibration: dict = dict(calibration or {})
+        self.calibration: dict = migrate(calibration)
         self.yaw = 0.0  # gyro-integrated degrees about the vertical; 0 at the last center
         self.yaw_source: str | None = None
         self._last_t: float | None = None
+        self._last_rate: float | None = None  # deg/s about the vertical at _last_t
+        self._last_up: tuple | None = None
         self.recent: deque[tuple[float, float, float, float | None]] = deque(maxlen=120)  # (t, pitch, roll, yaw)
         self.step: int | None = None  # index into STEPS while calibrating
         self.message = ""
@@ -105,25 +121,32 @@ class HeadTracker:
     # --- samples ---
 
     def update(self, sample: dict, now: float) -> dict | None:
+        """None when the sample has no accelerometer reading (a gyro-only sample still updates yaw)."""
         accel, gyro, mag = sample.get("accel"), sample.get("gyro"), sample.get("mag")
+        t = sample["t_ms"] / 1000 if isinstance(sample.get("t_ms"), (int, float)) else now
+        self._last_up = up_vector(accel) or self._last_up
+        if gyro and self._last_up:
+            self._integrate(math.degrees(_dot(gyro, self._last_up)), t)
         raw = pose(accel, mag)
         if raw is None:
             return None
-        t = sample["t_ms"] / 1000 if isinstance(sample.get("t_ms"), (int, float)) else now
         if gyro:
-            up = up_vector(accel)
-            if self._last_t is not None and 0 < t - self._last_t <= MAX_GAP_S:
-                self.yaw += math.degrees(_dot(gyro, up)) * (t - self._last_t)
             self.yaw_source, yaw = "gyro", self.yaw
         elif raw["heading"] is not None:
             self.yaw_source = "compass"
             yaw = _wrap(raw["heading"] - self.calibration.get("center_heading", 0.0))
         else:
             self.yaw_source, yaw = None, None
-        self._last_t = t
         self.recent.append((now, raw["pitch"], raw["roll"], yaw))
         return {**raw, "yaw": None if yaw is None else round(_wrap(yaw), 1), "yaw_source": self.yaw_source,
                 **self._outputs(raw["pitch"], raw["roll"], yaw)}
+
+    def _integrate(self, rate: float, t: float) -> None:
+        # Trapezoid rule: at 15-30 Hz a fast head turn spans few samples, and the rectangle rule
+        # over- or under-counts each one depending on whether the turn speeds up or slows down.
+        if self._last_t is not None and self._last_rate is not None and 0 < t - self._last_t <= MAX_GAP_S:
+            self.yaw += (rate + self._last_rate) / 2 * (t - self._last_t)
+        self._last_t, self._last_rate = t, rate
 
     def _outputs(self, pitch: float, roll: float, yaw: float | None) -> dict:
         c = self.calibration
@@ -177,7 +200,7 @@ class HeadTracker:
         if average is None:
             return False, "No head-tracking data. Start tracking first."
         pitch, roll, yaw = average
-        self.calibration.update(center_pitch=round(pitch, 2), center_roll=round(roll, 2))
+        self.calibration.update(center_pitch=round(pitch, 2), center_roll=round(roll, 2), axes=AXES)
         if yaw is not None:
             if self.yaw_source == "gyro":
                 self.yaw -= yaw

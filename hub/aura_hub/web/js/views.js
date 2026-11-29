@@ -55,13 +55,24 @@ const ACTION_LABELS = { photo: "photo", toggle_stream: "toggle stream", toggle_m
 
 export function renderSettings() {
   const table = $("bindings");
-  const key = state.gestures.map((g) => g.gesture).join() + "|" + state.actions.join();
+  const items = state.gestures.flatMap((g) => g.items);
+  const key = items.map((i) => i.key + (i.seen ? "*" : "")).join() + "|" + state.actions.join();
   if (table.dataset.key !== key && !table.contains(document.activeElement)) {
     table.dataset.key = key;
     const options = state.actions.map((a) => `<option value="${a}">${ACTION_LABELS[a] ?? a}</option>`).join("");
-    table.innerHTML = state.gestures.length
-      ? state.gestures.map((g) => `<tr data-gesture="${g.gesture}"><td><span class="mono">${g.gesture}</span>${g.source ? `<small>${g.source}</small>` : ""}</td><td><select>${options}</select></td></tr>`).join("")
-      : `<tr><td class="muted">no gestures yet</td></tr>`;
+    table.innerHTML = state.gestures.map((g) => {
+      const extra = g.items.every((i) => !i.basic) ? " extra" : "";
+      const rows = g.items.map((i) => `<tr data-gesture="${i.key}"${i.basic ? "" : ' class="extra"'}><td>${i.label}${i.seen ? '<span class="seen" title="sent by these glasses"></span>' : ""}<small class="mono">${i.key}</small></td><td><select>${options}</select></td></tr>`);
+      return `<tr class="group${extra}"><th colspan="2">${g.group}</th></tr>${rows.join("")}`;
+    }).join("");
+  }
+  // A bound gesture stays visible even when "+" is closed.
+  for (const row of table.querySelectorAll("tr[data-gesture]")) {
+    if ((state.settings.bindings?.[row.dataset.gesture] ?? "none") === "none") continue;
+    row.classList.remove("extra");
+    let header = row.previousElementSibling;
+    while (header && !header.classList.contains("group")) header = header.previousElementSibling;
+    header?.classList.remove("extra");
   }
   for (const row of table.querySelectorAll("tr[data-gesture]")) {
     const select = row.querySelector("select");
@@ -128,10 +139,15 @@ const flash = (el) => {
 
 export function renderInput(event) {
   const box = $("last-input");
-  box.textContent = `${new Date().toLocaleTimeString([], { hour12: false })}  ${event.gesture ?? "?"}  ·  ${event.event ?? ""}`;
+  box.textContent = `${new Date().toLocaleTimeString([], { hour12: false })}  raw ${event.gesture ?? "?"}  ·  ${event.event ?? ""}`;
   flash(box);
-  const row = [...$("bindings").querySelectorAll("tr[data-gesture]")].find((r) => r.dataset.gesture === event.gesture);
+}
+
+/** The hub resolved presses into a gesture (after counting repeats) and ran its action. */
+export function renderGesture(event) {
+  const row = [...$("bindings").querySelectorAll("tr[data-gesture]")].find((r) => r.dataset.gesture === event.key);
   if (row) flash(row);
+  $("last-input").textContent += `  →  ${event.key}: ${ACTION_LABELS[event.action] ?? event.action}`;
 }
 
 export function renderCalibration() {

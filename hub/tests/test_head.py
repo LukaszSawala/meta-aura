@@ -1,6 +1,6 @@
 import math
 
-from aura_hub.head import PROMPTS, HeadTracker, axis, pose
+from aura_hub.head import AXES, PROMPTS, HeadTracker, axis, migrate, pose
 
 
 def test_level_reading_from_testbed_l():
@@ -9,7 +9,8 @@ def test_level_reading_from_testbed_l():
 
 
 def test_looking_up_is_positive_pitch():
-    assert pose([-6.9, 0.0, -6.9])["pitch"] > 40
+    # Testbed L, 2026-11-29: up is +accel; looking up tilts forward (+Z) toward the sky.
+    assert pose([-6.9, 0.0, 6.9])["pitch"] > 40
 
 
 def test_heading_quarter_turn():
@@ -22,8 +23,8 @@ def test_heading_quarter_turn():
 def sample(pitch_deg: float, yaw_rate: float = 0.0, t: float = 0.0) -> dict:
     """Glasses-frame sample: head pitched by pitch_deg, turning at yaw_rate rad/s."""
     p = math.radians(pitch_deg)
-    up = (math.cos(p), 0.0, math.sin(p))
-    return {"accel": [-9.8 * up[0], 0.0, -9.8 * up[2]], "gyro": [yaw_rate * up[0], 0.0, yaw_rate * up[2]], "t_ms": t * 1000}
+    up = (-math.cos(p), 0.0, math.sin(p))
+    return {"accel": [9.8 * up[0], 0.0, 9.8 * up[2]], "gyro": [yaw_rate * up[0], 0.0, yaw_rate * up[2]], "t_ms": t * 1000}
 
 
 class Head:
@@ -115,3 +116,21 @@ def test_pose_on_the_wrong_side_is_named():
     head.confirm()
     head.hold(20)  # "down" but above center
     assert head.confirm() == (False, "That was on the up side. " + PROMPTS["down"])
+
+
+def test_version_1_calibration_is_migrated():
+    # Testbed L's real calibration under the old sign: full up read -45 deg.
+    old = {"center_pitch": 22.32, "center_roll": 5.31, "up": -44.79, "down": 41.97, "left": -58.94, "right": 61.23}
+    new = migrate(old)
+    assert new["up"] == 44.79 and new["down"] == -41.97 and new["right"] == -61.23 and new["axes"] == AXES
+    assert migrate(new) == new
+
+
+def test_gyro_only_samples_still_turn_yaw():
+    head = Head()
+    head.hold(0)
+    rate = math.radians(30)
+    for _ in range(15):
+        head.t += 1 / 15
+        head.tracker.update({"gyro": [-rate, 0.0, 0.0], "t_ms": head.t * 1000}, head.t)  # up is -X when level
+    assert abs(head.hold(0)["yaw"] - 30) < 3

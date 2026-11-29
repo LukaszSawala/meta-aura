@@ -21,10 +21,12 @@ Measured on real glasses (details and dates in [docs/status.md](docs/status.md))
 | Live video | 720×1280 at ~20 fps over Bluetooth, phone locked |
 | Photos | from the dashboard or a glasses button press |
 | Microphone | live in the browser, recordable to WAV |
-| Buttons | capture-button press reaches the hub and triggers an action |
-| Motion sensor | accelerometer samples arrive; the hub turns them into head pitch and roll |
+| Buttons | capture-button press reaches the hub and runs its bound action |
+| Head tracking | accelerometer and gyroscope arrive; after the 5-pose calibration the dashboard shows left/right and up/down %. Drifts after ~15 movements; Re-center fixes it |
+| Ping glasses | works from the phone screen; which speaker played it is not yet recorded (T13) |
+| Sensors with the camera off | head tracking and buttons run with the stream stopped |
 
-Built but not yet tested on glasses: touchpad gestures, head calibration with spoken prompts, sensors without the camera (status.md T12–T15).
+Not yet tested on glasses: touchpad gestures and triple presses (T14), speech with the phone locked (T13), drift after the latest fixes (T15).
 
 Planned: robots on the dashboard (Yahboom microROS rover, Freenove 4WD), "drive to where I look", head-tilt teleoperation.
 
@@ -50,14 +52,17 @@ Planned: robots on the dashboard (Yahboom microROS rover, Freenove 4WD), "drive 
 
 ![Glasses controls](docs/images/glasses-controls.png)
 
-Enable buttons, then press, tap or swipe on the glasses. Each gesture the hub sees gets a row; pick its action: photo, toggle stream, toggle mic, re-center head, start calibration, or log only.
+Each glasses gesture gets an action: photo, toggle stream, toggle mic, re-center head, start calibration, or log only.
+Click, double and hold are listed for the capture button and the touchpad; "+" adds triple presses and swipes.
+The hub counts quick repeat presses itself, so a double or triple binding delays a single press by up to 0.4 s; with none bound, a press acts at once.
+A green dot marks gestures your glasses have actually sent.
 
 ### Head tracking and calibration
 
 ![Head tracking](docs/images/head-tracking.png)
 
 - **Raw IMU** (left): pitch and roll from gravity, compass heading if the glasses have one, the raw accelerometer.
-- **Relative to straight ahead** (right): the same angles minus your "straight ahead" pose. Yaw (turning left/right) comes from the gyroscope, or the compass if there is no gyroscope; which fields the glasses send is open (status.md T6).
+- **Relative to straight ahead** (right): the same angles minus your "straight ahead" pose. Yaw (turning left/right) is the gyroscope integrated over time, so it slowly drifts; Re-center zeroes it.
 - **Control output** (bars and dot): position between your calibrated extremes, e.g. "35% left, 54% up". This is what will steer robots.
 
 Calibrate once per wearer. The glasses speak each prompt; any glasses press (or Confirm pose, or `C`) records the pose:

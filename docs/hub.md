@@ -37,7 +37,7 @@ The simulator streams real HEVC video, moves its head (±25° up/down, ±40° le
 | Photo / `P` | stream on: captures; stream off: starts, captures, stops |
 | Mic / `M` | glasses microphone; Listen plays it, Record WAV saves it |
 | Dashboard preview | preview fps sent to browsers; does not change the camera |
-| Glasses controls | Enable buttons, then press, tap or swipe on the glasses: each gesture gets a row with an action |
+| Glasses controls | Enable buttons; pick an action per gesture. "+" shows triple presses and swipes; a dot marks gestures the glasses have sent |
 | Head tracking: Start tracking | IMU on; connects the glasses if needed, camera stays off |
 | Calibrate | 5 poses: straight, up, down, left, right. Each prompt is spoken on the glasses; confirm with any glasses press, Confirm pose, or `C` |
 | Re-center | sets "straight ahead" only; keeps the up/down/left/right ranges |
@@ -51,6 +51,7 @@ The simulator streams real HEVC video, moves its head (±25° up/down, ±40° le
 | `data/audio/` | WAV recordings |
 | `data/settings.json` | gesture bindings and preview fps |
 | `data/calibration.json` | head calibration per phone id |
+| `data/motion/` | every motion sample, one CSV per phone connection: phone and hub time, accel, gyro, mag |
 
 ## Troubleshooting
 

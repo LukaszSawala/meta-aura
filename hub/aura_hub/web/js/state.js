@@ -6,7 +6,7 @@ export const state = {
   status: {}, // phone id -> latest status event
   history: {}, // phone id -> battery points
   settings: {}, // hub settings: preview_fps, bindings {gesture: action}
-  gestures: [], // [{gesture, source}] seen by the hub or bound
+  gestures: [], // [{group, items: [{key, label, basic, seen}]}] from the hub's catalog
   actions: [], // what a gesture can be bound to
   names: {}, // phone id -> last known name, to label a phone while it is offline
   photos: 0,

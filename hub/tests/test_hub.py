@@ -116,9 +116,9 @@ async def test_gesture_binding_and_calibration_prompts(client, tmp_path):
     phone_ws = await client.ws_connect("/phone")
     await hello(phone_ws)
     dash = await client.ws_connect("/ui")
-    await dash.send_str(json.dumps({"hub": "settings", "bindings": {"select": "toggle_mic"}}))
+    await dash.send_str(json.dumps({"hub": "settings", "bindings": {"touch:1": "toggle_mic"}}))
     await asyncio.sleep(0.1)
-    assert json.loads((tmp_path / "settings.json").read_text())["bindings"]["select"] == "toggle_mic"
+    assert json.loads((tmp_path / "settings.json").read_text())["bindings"]["touch:1"] == "toggle_mic"
 
     await phone_ws.send_str(json.dumps({"type": "input", "gesture": "select", "source": "captouch"}))
     await next_matching(phone_ws, lambda m: isinstance(m.data, str) and '"mic_start"' in m.data)
@@ -128,8 +128,12 @@ async def test_gesture_binding_and_calibration_prompts(client, tmp_path):
     said = await next_matching(phone_ws, lambda m: isinstance(m.data, str) and '"say"' in m.data)
     assert json.loads(said.data)["text"] == "Look straight ahead, then press."
     for _ in range(5):
-        await phone_ws.send_str(json.dumps({"type": "motion", "accel": [-9.8, 0, 0], "gyro": [0, 0, 0]}))
+        await phone_ws.send_str(json.dumps({"type": "motion", "accel": [-9.8, 0, 0], "gyro": [0, 0, 0], "t_ms": 1}))
     await phone_ws.send_str(json.dumps({"type": "input", "gesture": "select", "source": "captouch"}))
     said = await next_matching(phone_ws, lambda m: isinstance(m.data, str) and '"say"' in m.data)
     assert json.loads(said.data)["text"] == "Look all the way up, then press."
     assert not (tmp_path / "calibration.json").exists()  # saved only after all five poses
+    (log,) = (tmp_path / "motion").glob("*.csv")
+    await phone_ws.close()
+    await asyncio.sleep(0.1)
+    assert log.read_text().splitlines()[1].startswith("1,")  # raw samples recorded for offline analysis

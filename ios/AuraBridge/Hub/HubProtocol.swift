@@ -4,7 +4,7 @@
 import Foundation
 
 enum HubProtocol {
-  static let version = 2
+  static let version = 3
 
   enum Kind: UInt8 {
     case video = 1  // flags:u8 + one HEVC access unit (Annex-B)

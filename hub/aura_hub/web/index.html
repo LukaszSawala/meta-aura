@@ -85,34 +85,59 @@
       </section>
     </div>
 
-    <section class="card">
-      <header><h2>Microphone</h2><span class="muted mono" id="mic-rate">—</span></header>
-      <canvas id="wave" height="72"></canvas>
-      <div class="row">
-        <button class="btn sm" id="btn-listen">Listen</button>
-        <button class="btn sm" id="btn-record">Record WAV</button>
-      </div>
-    </section>
+    <div class="col">
+      <section class="card">
+        <header><h2>Microphone</h2><span class="muted mono" id="mic-rate">—</span></header>
+        <canvas id="wave" height="72"></canvas>
+        <div class="row">
+          <button class="btn sm" id="btn-listen">Listen</button>
+          <button class="btn sm" id="btn-record">Record WAV</button>
+        </div>
+      </section>
+
+      <section class="card">
+        <header><h2>Glasses controls</h2><span class="tag">experimental</span></header>
+        <div class="row"><button class="btn sm" id="btn-inputs">Enable buttons</button><span class="muted mono" id="inputs-state">off</span></div>
+        <table class="bindings" id="bindings"></table>
+        <p class="hint">Press, tap or swipe on the glasses to add that gesture here. Bindings apply to every testbed; saved in <span class="mono">data/settings.json</span>.</p>
+        <div class="last mono" id="last-input">no input yet</div>
+      </section>
+    </div>
 
     <section class="card">
-      <header><h2>Sensors &amp; buttons</h2><span class="tag">experimental</span></header>
-      <div class="sensors">
+      <header><h2>Head tracking</h2><span class="tag" id="calib-tag">not calibrated</span></header>
+      <div class="head">
         <div class="attitude">
           <canvas id="horizon" width="200" height="200"></canvas>
-          <dl class="kv"><dt>heading</dt><dd class="mono" id="yaw">—</dd><dt>pitch</dt><dd class="mono" id="pitch">—</dd><dt>roll</dt><dd class="mono" id="roll">—</dd><dt>accel</dt><dd class="mono" id="accel">—</dd></dl>
+          <dl class="kv"><dt>pitch</dt><dd class="mono" id="pitch">—</dd><dt>roll</dt><dd class="mono" id="roll">—</dd><dt>heading</dt><dd class="mono" id="yaw">—</dd><dt>accel</dt><dd class="mono" id="accel">—</dd></dl>
+          <span class="caption">raw IMU</span>
         </div>
-        <div>
-          <div class="row"><button class="btn sm" id="btn-motion">Start motion</button><span class="muted mono" id="motion-state">off</span></div>
-          <div class="row"><button class="btn sm" id="btn-inputs">Enable buttons</button><span class="muted mono" id="inputs-state">off</span></div>
-          <div class="field"><label>Capture button</label>
-            <select id="button-action">
-              <option value="photo">photo to hub</option><option value="toggle_stream">toggle stream</option>
-              <option value="toggle_mic">toggle mic</option><option value="none">log only</option>
-            </select>
-          </div>
-          <div class="last mono" id="last-input">no input yet</div>
+        <div class="attitude">
+          <canvas id="pad" width="200" height="200"></canvas>
+          <dl class="kv"><dt>pitch</dt><dd class="mono" id="rel-pitch">—</dd><dt>yaw</dt><dd class="mono" id="rel-yaw">—</dd><dt>roll</dt><dd class="mono" id="rel-roll">—</dd><dt>yaw from</dt><dd class="mono" id="yaw-source">—</dd></dl>
+          <span class="caption">relative to straight ahead</span>
         </div>
       </div>
+      <div class="axes">
+        <div class="axis"><label>left / right</label><div class="meter"><i id="ctl-x-bar"></i></div><b class="mono" id="ctl-x">—</b></div>
+        <div class="axis"><label>down / up</label><div class="meter"><i id="ctl-y-bar"></i></div><b class="mono" id="ctl-y">—</b></div>
+      </div>
+      <div class="row">
+        <button class="btn sm" id="btn-motion">Start tracking</button>
+        <button class="btn sm" id="btn-calibrate">Calibrate</button>
+        <button class="btn sm" id="btn-recenter">Re-center</button>
+        <span class="muted mono" id="motion-state">off</span>
+      </div>
+      <div class="wizard" id="wizard" hidden>
+        <ol class="steps" id="steps"><li>center</li><li>up</li><li>down</li><li>left</li><li>right</li></ol>
+        <p class="prompt" id="wizard-prompt"></p>
+        <div class="row">
+          <button class="btn sm primary" id="btn-confirm">Confirm pose</button>
+          <button class="btn sm" id="btn-cancel">Cancel</button>
+        </div>
+        <p class="hint">Any glasses button or touchpad tap also confirms. The glasses speak each prompt.</p>
+      </div>
+      <p class="hint" id="calib-hint">Calibrate once: look straight, up, down, left, right. Re-center only resets straight ahead.</p>
     </section>
 
     <section class="card wide">

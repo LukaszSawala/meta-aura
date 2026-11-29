@@ -110,3 +110,26 @@ async def test_recording_uses_the_audio_rate(client, tmp_path):
     with wave.open(str(path)) as recording:
         assert recording.getframerate() == 8000 and recording.getnframes() == 8000
     assert not dash.closed
+
+
+async def test_gesture_binding_and_calibration_prompts(client, tmp_path):
+    phone_ws = await client.ws_connect("/phone")
+    await hello(phone_ws)
+    dash = await client.ws_connect("/ui")
+    await dash.send_str(json.dumps({"hub": "settings", "bindings": {"select": "toggle_mic"}}))
+    await asyncio.sleep(0.1)
+    assert json.loads((tmp_path / "settings.json").read_text())["bindings"]["select"] == "toggle_mic"
+
+    await phone_ws.send_str(json.dumps({"type": "input", "gesture": "select", "source": "captouch"}))
+    await next_matching(phone_ws, lambda m: isinstance(m.data, str) and '"mic_start"' in m.data)
+
+    # During calibration the same tap confirms a pose instead of running its binding.
+    await dash.send_str(json.dumps({"hub": "calibrate", "phone": "p1", "action": "start"}))
+    said = await next_matching(phone_ws, lambda m: isinstance(m.data, str) and '"say"' in m.data)
+    assert json.loads(said.data)["text"] == "Look straight ahead, then press."
+    for _ in range(5):
+        await phone_ws.send_str(json.dumps({"type": "motion", "accel": [-9.8, 0, 0], "gyro": [0, 0, 0]}))
+    await phone_ws.send_str(json.dumps({"type": "input", "gesture": "select", "source": "captouch"}))
+    said = await next_matching(phone_ws, lambda m: isinstance(m.data, str) and '"say"' in m.data)
+    assert json.loads(said.data)["text"] == "Look all the way up, then press."
+    assert not (tmp_path / "calibration.json").exists()  # saved only after all five poses

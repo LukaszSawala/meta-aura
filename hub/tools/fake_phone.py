@@ -3,6 +3,7 @@ dashboard can be developed and tested without glasses.
 
     uv run python -m tools.fake_phone                      # connects to ws://127.0.0.1:8765/phone
     uv run python -m tools.fake_phone --url ws://HOST:8765/phone --name "Test rig"
+    uv run python -m tools.fake_phone --tap-every 3   # touchpad tap every 3 s (confirms calibration poses)
 """
 
 from __future__ import annotations
@@ -12,7 +13,7 @@ import asyncio
 import io
 import json
 import math
-import uuid
+import time
 from fractions import Fraction
 
 import aiohttp
@@ -26,9 +27,10 @@ SIZES = {"low": (360, 640), "medium": (504, 896), "high": (720, 1280)}
 
 
 class FakePhone:
-    def __init__(self, name: str) -> None:
+    def __init__(self, name: str, tap_every: float = 0) -> None:
         self.name = name
-        self.id = f"fake-{uuid.uuid4().hex[:6]}"
+        self.tap_every = tap_every
+        self.id = "fake-" + "".join(c if c.isalnum() else "-" for c in name.lower())  # stable, like a real install
         self.state = {"session": "idle", "stream": "stopped", "resolution": "high", "fps": 24, "mic": False,
                       "motion": "off", "inputs": "off"}
         self.encoder: av.CodecContext | None = None
@@ -100,14 +102,24 @@ class FakePhone:
                 pcm = (np.sin(2 * math.pi * 330 * samples + tick) * 6000).astype("<i2").tobytes()
                 await ws.send_bytes(protocol.pack(Kind.AUDIO, protocol.audio_payload(16000, pcm)))
             if s["motion"] == "started":
-                angle = tick / 40
-                # Glasses frame (aura_hub/head.py): gravity on -X when level, +Z forward; head nods +-20 deg.
-                pitch = math.radians(20 * math.sin(angle))
-                accel = [-9.8 * math.cos(pitch), 0.0, -9.8 * math.sin(pitch)]
-                await ws.send_str(json.dumps({"type": "motion", "source": "glasses", "accel": accel}))
+                await ws.send_str(json.dumps(self.motion_sample()))
+            if self.tap_every and s["inputs"] == "active" and tick % max(1, round(self.tap_every / 0.05)) == 0:
+                await ws.send_str(json.dumps({"type": "input", "gesture": "select", "source": "captouch",
+                                              "event": "select(source: captouch)"}))
             if tick % 48 == 0:
                 await ws.send_str(json.dumps(self.status()))
             await asyncio.sleep(1 / s["fps"] if s["stream"] == "streaming" else 0.05)
+
+    def motion_sample(self) -> dict:
+        """Glasses frame (aura_hub/head.py): gravity on -X when level, +Z forward.
+        The head looks up/down +-25 deg and left/right +-40 deg."""
+        t = time.monotonic()
+        pitch, pitch_rate = math.radians(25 * math.sin(t / 2)), math.radians(25 / 2 * math.cos(t / 2))
+        yaw_rate = math.radians(40 / 3 * math.cos(t / 3))
+        up = (math.cos(pitch), 0.0, math.sin(pitch))  # the vertical, seen from the glasses
+        gyro = [yaw_rate * up[0], pitch_rate, yaw_rate * up[2]]  # rad/s: turning about up + nodding about Y
+        return {"type": "motion", "source": "glasses", "t_ms": t * 1000,
+                "accel": [-9.8 * up[0], 0.0, -9.8 * up[2]], "gyro": gyro}
 
     async def handle(self, ws: aiohttp.ClientWebSocketResponse, command: dict) -> None:
         name, s = command.get("cmd"), self.state
@@ -139,12 +151,16 @@ class FakePhone:
             s["mic"] = name == "mic_start"
         elif name in ("motion_start", "motion_stop"):
             s["motion"] = "started" if name == "motion_start" else "off"
+            if name == "motion_start":
+                s["session"] = "started"
             await ws.send_str(json.dumps({"type": "capability", "name": "motion", "result": s["motion"]}))
         elif name in ("inputs_start", "inputs_stop"):
             s["inputs"] = "active" if name == "inputs_start" else "off"
             if name == "inputs_start":
-                await ws.send_str(json.dumps({"type": "input", "event": "capture(shortPress, captureButton)",
-                                              "capture_short_press": True}))
+                s["session"] = "started"
+        elif name == "say":
+            print(f"say: {command.get('text')}")
+            await ws.send_str(json.dumps({"type": "said", "text": command.get("text"), "route": "simulated speaker"}))
         await ws.send_str(json.dumps(self.status()))
 
 
@@ -152,8 +168,9 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="fake-phone", description="Simulated glasses + iPhone bridge")
     parser.add_argument("--url", default="ws://127.0.0.1:8765/phone")
     parser.add_argument("--name", default="Simulator")
+    parser.add_argument("--tap-every", type=float, default=0, metavar="S", help="send a touchpad tap every S seconds")
     args = parser.parse_args()
-    asyncio.run(FakePhone(args.name).run(args.url))
+    asyncio.run(FakePhone(args.name, args.tap_every).run(args.url))
 
 
 if __name__ == "__main__":

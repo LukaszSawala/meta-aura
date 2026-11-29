@@ -15,6 +15,7 @@ function watch(phoneId) {
   hub.send({ hub: "watch", phone: state.selected });
   views.renderPhones();
   views.renderStatus();
+  views.renderCalibration();
   media.drawBatteryHistory(state.history[state.selected]);
 }
 
@@ -32,10 +33,13 @@ hub.on("json", (m) => {
       state.phones = m.phones;
       for (const p of m.phones) state.names[p.id] = p.name;
       state.settings = m.settings;
+      state.gestures = m.gestures ?? [];
+      state.actions = m.actions ?? [];
       // Keep the chosen phone through reconnects; pick the first only when none was chosen.
       if (!state.selected && state.phones.length) watch(state.phones[0].id);
       views.renderPhones();
       views.renderSettings();
+      views.renderCalibration();
       break;
     case "status":
       state.status[m.phone] = m;
@@ -53,7 +57,7 @@ hub.on("json", (m) => {
       views.addPhoto(m);
       break;
     case "motion":
-      if (m.phone === state.selected) media.drawAttitude(m.pose, m.accel);
+      if (m.phone === state.selected) media.drawHead(m.head, m.accel);
       break;
     case "input":
       if (m.phone === state.selected) views.renderInput(m);
@@ -98,7 +102,15 @@ for (const id of ["seg-res", "seg-fps"]) {
 
 $("pfps").oninput = (e) => ($("pfps-v").textContent = `${e.target.value} fps`);
 $("pfps").onchange = (e) => hub.send({ hub: "settings", preview_fps: Number(e.target.value) });
-$("button-action").onchange = (e) => hub.send({ hub: "settings", button_action: e.target.value });
+$("bindings").onchange = (e) => {
+  const gesture = e.target.closest("tr")?.dataset.gesture;
+  if (gesture) hub.send({ hub: "settings", bindings: { [gesture]: e.target.value } });
+};
+const calibrate = (action) => hub.send({ hub: "calibrate", phone: state.selected, action });
+$("btn-calibrate").onclick = () => calibrate("start");
+$("btn-recenter").onclick = () => calibrate("recenter");
+$("btn-confirm").onclick = () => calibrate("confirm");
+$("btn-cancel").onclick = () => calibrate("cancel");
 
 $("btn-listen").onclick = async () => {
   const listening = await media.toggleListening();
@@ -112,7 +124,7 @@ $("clear-log").onclick = () => ($("log").innerHTML = "");
 
 document.addEventListener("keydown", (e) => {
   if (e.metaKey || e.ctrlKey || e.altKey || ["INPUT", "SELECT"].includes(document.activeElement?.tagName)) return;
-  const actions = { s: toggleStream, p: () => command("photo"), m: toggleMic };
+  const actions = { s: toggleStream, p: () => command("photo"), m: toggleMic, c: () => !$("wizard").hidden && calibrate("confirm") };
   actions[e.key.toLowerCase()]?.();
 });
 
@@ -121,11 +133,11 @@ $("theme").onclick = () => {
   root.dataset.theme = root.dataset.theme === "light" ? "dark" : "light";
   try { localStorage.setItem("aura-theme", root.dataset.theme); } catch {}
   media.drawBatteryHistory(state.history[state.selected]);
-  media.drawAttitude();
+  media.drawHead();
 };
 try { document.documentElement.dataset.theme = localStorage.getItem("aura-theme") ?? "dark"; } catch {}
 
 window.addEventListener("resize", () => media.drawBatteryHistory(state.history[state.selected]));
 setInterval(views.tickClock, 1000);
-media.drawAttitude();
+media.drawHead();
 hub.connect();

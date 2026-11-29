@@ -7,6 +7,7 @@ import json
 import logging
 import time
 from collections import deque
+from datetime import datetime
 from pathlib import Path
 
 from aiohttp import WSMsgType, web
@@ -23,6 +24,9 @@ HELLO_TIMEOUT_S = 5
 TICK_TASK = web.AppKey("tick", asyncio.Task)
 HISTORY_EVERY_S = 30
 CLOCK_SYNC_EVERY_S = 5
+ACTIONS = ("photo", "toggle_stream", "toggle_mic", "recenter", "calibrate", "none")
+DEFAULT_SETTINGS = {"preview_fps": 15, "bindings": {"capture:shortPress": "photo"}}
+SENSOR_OFF = (None, "off", "error", "unavailable", "ended")
 
 
 def spawn(coro) -> asyncio.Task:
@@ -94,6 +98,7 @@ class Phone:
         self.clock_samples: deque[tuple[float, float]] = deque(maxlen=10)
         self.clock_offset_ms: float | None = None
         self.clock_task = spawn(self._sync_clock())
+        self.head = head.HeadTracker(hub.calibrations.get(phone_id))
         self._bytes = 0
         self._decoded_mark = 0
         self._window_start = time.monotonic()
@@ -118,7 +123,7 @@ class Phone:
     def summary(self) -> dict:
         age = round(time.time() - self.status_at, 1) if self.status_at else None
         return {"id": self.id, "name": self.name, "address": self.address, "status_age_s": age,
-                "stats": self.stats, "recording": self.record_requested}
+                "stats": self.stats, "recording": self.record_requested, "calibration": self.head.summary()}
 
     async def send(self, command: dict) -> None:
         if self.ws.closed:
@@ -148,7 +153,7 @@ class Phone:
             self._clock_sample(event)
             return
         if kind == "motion":
-            event = {**event, "pose": head.pose(event.get("accel"), event.get("mag"))}
+            event = {**event, "head": self.head.update(event, time.monotonic())}
         elif kind == "status":
             self.status, self.status_at = event, time.time()
             self.hub.store.log_status(self.id, event, self.stats["video_kbps"], self.stats["decoded_fps"])
@@ -163,9 +168,12 @@ class Phone:
             failed = event.get("result") in ("error", "unavailable", "not_linked")
             self.hub.note(f"{self.name}: {event.get('name')} {event.get('result')}{detail}", "error" if failed else "info")
         elif kind == "input":
-            self.hub.note(f"{self.name}: input {event.get('event')}")
-            if event.get("capture_short_press"):
-                spawn(self.hub.run_button_action(self))
+            gesture = event.get("gesture")
+            if gesture and not gesture.startswith("drag:"):
+                self.hub.note(f"{self.name}: input {gesture} ({event.get('source', '?')})")
+                spawn(self.hub.on_gesture(self, gesture, event.get("source")))
+        elif kind == "said":
+            self.hub.note(f"{self.name}: said \"{event.get('text')}\" via {event.get('route') or 'no audio output'}")
         self.hub.to_dashboards({**event, "phone": self.id})
 
     def on_binary(self, data: bytes) -> None:
@@ -234,7 +242,10 @@ class Hub:
         self.store = DataStore(data_dir)
         self.phones: dict[str, Phone] = {}
         self.dashboards: set[Dashboard] = set()
-        self.settings = {"button_action": "photo", "preview_fps": 15}
+        saved = self.store.read_json("settings.json")
+        self.settings = {**DEFAULT_SETTINGS, **{k: v for k, v in saved.items() if k in DEFAULT_SETTINGS}}
+        self.calibrations: dict[str, dict] = self.store.read_json("calibration.json")
+        self.gestures: dict[str, str | None] = {}  # gesture -> source, every gesture seen since the hub started
         self.events: deque[dict] = deque(maxlen=300)
 
     # --- fan-out ---
@@ -256,7 +267,10 @@ class Hub:
         self.to_dashboards(entry)
 
     def state(self) -> dict:
-        return {"type": "hub", "settings": self.settings, "phones": [p.summary() for p in self.phones.values()]}
+        known = {**{g: None for g in self.settings["bindings"]}, **self.gestures}
+        return {"type": "hub", "settings": self.settings, "actions": ACTIONS,
+                "gestures": [{"gesture": g, "source": known[g]} for g in sorted(known)],
+                "phones": [p.summary() for p in self.phones.values()]}
 
     # --- phones ---
 
@@ -270,7 +284,8 @@ class Hub:
             return ws
         if hello.get("type") != "hello" or hello.get("protocol") != protocol.VERSION:
             await ws.close(message=f"protocol {protocol.VERSION} required".encode())
-            self.note(f"rejected phone with protocol {hello.get('protocol')}", "error")
+            self.note(f"rejected a phone speaking protocol {hello.get('protocol')}; this hub needs "
+                      f"{protocol.VERSION}: rebuild AuraBridge from this repo", "error")
             return ws
 
         phone_id = str(hello.get("phone_id") or request.remote)
@@ -299,8 +314,13 @@ class Hub:
                 self.to_dashboards(self.state())
         return ws
 
-    async def run_button_action(self, phone: Phone) -> None:
-        action = self.settings["button_action"]
+    async def on_gesture(self, phone: Phone, gesture: str, source: str | None) -> None:
+        if gesture not in self.gestures:
+            self.gestures[gesture] = source
+            self.to_dashboards(self.state())
+        if phone.head.step is not None and gesture != "back":
+            return await self.calibrate(phone, "confirm")  # during calibration any press confirms the pose
+        action = self.settings["bindings"].get(gesture, "none")
         if action == "photo":
             await phone.send({"cmd": "photo"})
         elif action == "toggle_stream":
@@ -308,6 +328,38 @@ class Hub:
             await phone.send({"cmd": "stop_stream" if streaming else "start_stream"})
         elif action == "toggle_mic":
             await phone.send({"cmd": "mic_stop" if phone.status.get("mic") else "mic_start"})
+        elif action in ("recenter", "calibrate"):
+            await self.calibrate(phone, "recenter" if action == "recenter" else "start")
+
+    async def calibrate(self, phone: Phone, action: str) -> None:
+        tracker, now = phone.head, time.monotonic()
+        if action == "start":
+            sensors = phone.status.get("sensors", {})
+            if sensors.get("motion") in SENSOR_OFF:
+                await phone.send({"cmd": "motion_start", "hz": 15})
+            if sensors.get("inputs") in SENSOR_OFF:
+                await phone.send({"cmd": "inputs_start"})
+            message = tracker.start()
+        elif action == "confirm":
+            finished, message = tracker.confirm(now, datetime.now().isoformat(timespec="minutes"))
+            if finished:
+                self._save_calibration(phone)
+        elif action == "cancel":
+            message = tracker.cancel()
+        elif action == "recenter":
+            ok, message = tracker.recenter(now)
+            if ok:
+                self._save_calibration(phone)
+        else:
+            return
+        if message:
+            self.note(f"{phone.name}: {message}")
+            await phone.send({"cmd": "say", "text": message})
+        self.to_dashboards(self.state())
+
+    def _save_calibration(self, phone: Phone) -> None:
+        self.calibrations[phone.id] = phone.head.calibration
+        self.store.write_json("calibration.json", self.calibrations)
 
     # --- dashboards ---
 
@@ -347,10 +399,17 @@ class Hub:
         elif message.get("hub") == "watch":
             dashboard.watching = message.get("phone")
         elif message.get("hub") == "settings":
-            self.settings.update({k: v for k, v in message.items() if k in self.settings})
+            if isinstance(message.get("preview_fps"), (int, float)):
+                self.settings["preview_fps"] = max(1, min(30, message["preview_fps"]))
+            if isinstance(message.get("bindings"), dict):
+                bindings = {**self.settings["bindings"], **message["bindings"]}
+                self.settings["bindings"] = {g: a for g, a in bindings.items() if a in ACTIONS and a != "none"}
             for p in self.phones.values():
                 p.video.preview_fps = float(self.settings["preview_fps"])
+            self.store.write_json("settings.json", self.settings)
             self.to_dashboards(self.state())
+        elif message.get("hub") == "calibrate" and phone is not None:
+            await self.calibrate(phone, str(message.get("action")))
         elif message.get("hub") == "record" and phone is not None:
             phone.set_recording(bool(message.get("on")))
             self.to_dashboards(self.state())

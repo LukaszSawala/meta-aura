@@ -116,7 +116,7 @@ body {
   box-shadow: 0 0 0 1px var(--line), 0 30px 80px -40px var(--glow);
 }
 .viewfinder img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: contain; }
-.viewfinder img:not([src]) { visibility: hidden; }
+.viewfinder img:not([src]), .viewfinder:not(.live) img { visibility: hidden; }
 .corner { position: absolute; width: 22px; height: 22px; border: 2px solid rgba(255, 255, 255, 0.55); }
 .tl { left: 12px; top: 12px; border-right: 0; border-bottom: 0; border-radius: 6px 0 0 0; }
 .tr { right: 12px; top: 12px; border-left: 0; border-bottom: 0; border-radius: 0 6px 0 0; }
@@ -169,13 +169,34 @@ select { font: inherit; color: var(--ink); background: var(--card-2); border: 1p
 .kv { display: grid; grid-template-columns: auto 1fr; gap: 4px 16px; margin: 0 0 12px; font-size: 13px; }
 .kv dt { color: var(--muted); }
 .kv dd { margin: 0; text-align: right; }
-canvas#spark, canvas#wave { display: block; width: 100%; }
+canvas#spark { display: block; width: 100%; height: 64px; }
+canvas#wave { display: block; width: 100%; height: 72px; }
 
-/* sensors */
-.sensors { display: grid; grid-template-columns: auto 1fr; gap: 24px; align-items: start; }
+/* head tracking & glasses controls */
+.head { display: grid; grid-template-columns: 1fr 1fr; gap: 20px; }
 .attitude { display: grid; gap: 10px; justify-items: center; }
 .attitude canvas { width: 140px; height: 140px; }
-.attitude .kv { width: 140px; margin: 0; }
+.attitude .kv { width: 170px; margin: 0; }
+.attitude dd { white-space: nowrap; }
+.caption { font-size: 11px; letter-spacing: 0.08em; text-transform: uppercase; color: var(--muted); }
+.axes { display: grid; gap: 10px; margin-top: 18px; }
+.axis { display: grid; grid-template-columns: 92px 1fr 96px; align-items: center; gap: 12px; font-size: 12px; color: var(--muted); }
+.axis b { text-align: right; color: var(--ink); font-size: 13px; }
+.meter { position: relative; height: 8px; border-radius: 999px; background: var(--card-2); overflow: hidden; }
+.meter::after { content: ""; position: absolute; left: 50%; top: 0; bottom: 0; width: 1px; background: var(--muted); }
+.meter i { position: absolute; top: 0; bottom: 0; left: 50%; width: 0; background: var(--accent); transition: left 0.08s, width 0.08s; }
+.wizard { margin-top: 16px; padding: 14px 16px; border-radius: 14px; background: var(--card-2); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 45%, transparent); }
+.wizard[hidden] { display: none; }
+.steps { display: flex; gap: 6px; list-style: none; margin: 0; padding: 0; counter-reset: step; }
+.steps li { flex: 1; text-align: center; font-size: 11.5px; color: var(--muted); padding-top: 8px; border-top: 3px solid var(--line); }
+.steps li.done { color: var(--ink-2); border-color: var(--ink-2); }
+.steps li.now { color: var(--accent); border-color: var(--accent); font-weight: 600; }
+.prompt { margin: 12px 0 0; font-size: 17px; font-weight: 600; letter-spacing: -0.01em; }
+.bindings { width: 100%; border-collapse: collapse; margin-top: 14px; font-size: 13px; }
+.bindings td { padding: 7px 0; border-top: 1px solid var(--line); }
+.bindings td:last-child { text-align: right; }
+.bindings small { color: var(--muted); margin-left: 6px; }
+.bindings tr.hit td { animation: blink 0.7s; }
 .last { margin-top: 14px; padding: 10px 12px; border-radius: 10px; background: var(--card-2); font-size: 12px; color: var(--ink-2); word-break: break-word; }
 .last.blink { animation: blink 0.7s; }
 @keyframes blink { from { box-shadow: inset 0 0 0 1px var(--accent); } }
@@ -199,5 +220,5 @@ canvas#spark, canvas#wave { display: block; width: 100%; }
   .topbar { flex-wrap: wrap; gap: 12px; padding: 12px 16px; }
   .right { margin-left: 0; flex-wrap: wrap; }
   .metrics { grid-template-columns: repeat(2, minmax(0, 1fr)); }
-  .sensors { grid-template-columns: 1fr; }
+  .head { grid-template-columns: 1fr; }
 }

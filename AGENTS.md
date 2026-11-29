@@ -8,10 +8,10 @@ One job per file. Extend the file that owns the job; do not add a second path fo
 
 | File | Owns |
 |---|---|
-| `hub/aura_hub/server.py` | routing between phones and dashboards; per-phone state; button actions |
+| `hub/aura_hub/server.py` | routing between phones and dashboards; per-phone state; gesture bindings; calibration flow |
 | `hub/aura_hub/protocol.py` | binary packet format (hub side) |
 | `hub/aura_hub/video.py` | HEVC decode and dashboard previews |
-| `hub/aura_hub/head.py` | head pose from accelerometer and magnetometer; the glasses' axis convention |
+| `hub/aura_hub/head.py` | head pose, yaw, calibration and control percentages; the glasses' axis convention |
 | `hub/aura_hub/storage.py` | everything written to `data/` |
 | `hub/aura_hub/web/js/main.js` | dashboard wiring: messages to state, controls to commands |
 | `hub/aura_hub/web/js/views.js` | dashboard rendering (no sending) |
@@ -21,7 +21,8 @@ One job per file. Extend the file that owns the job; do not add a second path fo
 | `ios/AuraBridge/Glasses/Glasses.swift` | DAT registration, session, camera stream, photo |
 | `ios/AuraBridge/Glasses/HEVCPacketizer.swift` | SDK frames to Annex-B access units |
 | `ios/AuraBridge/Glasses/Microphone.swift` | glasses mic over Bluetooth HFP |
-| `ios/AuraBridge/Glasses/Sensors.swift` | experimental Motion and Inputs |
+| `ios/AuraBridge/Glasses/Sensors.swift` | experimental Motion and Inputs; names each input as a `gesture` |
+| `ios/AuraBridge/Glasses/Speaker.swift` | spoken prompts (iOS text-to-speech) |
 | `ios/AuraBridge/Hub/HubClient.swift` | phone WebSocket, reconnects, video backpressure |
 | `ios/AuraBridge/Hub/HubProtocol.swift` | binary packet format (phone side) |
 

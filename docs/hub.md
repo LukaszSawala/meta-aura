@@ -22,9 +22,10 @@ Options: `--port 9000`, `--data <folder>`.
 ```
 uv run python -m tools.fake_phone                    # in a second terminal
 uv run python -m tools.fake_phone --name "Rig 2"     # a second simulated testbed
+uv run python -m tools.fake_phone --tap-every 3      # a touchpad tap every 3 s once buttons are enabled
 ```
 
-The simulator streams real HEVC video and answers every command.
+The simulator streams real HEVC video, moves its head (±25° up/down, ±40° left/right) and answers every command.
 
 ## Dashboard
 
@@ -36,7 +37,10 @@ The simulator streams real HEVC video and answers every command.
 | Photo / `P` | stream on: captures; stream off: starts, captures, stops |
 | Mic / `M` | glasses microphone; Listen plays it, Record WAV saves it |
 | Dashboard preview | preview fps sent to browsers; does not change the camera |
-| Capture button | what a capture-button press on the glasses does (needs Enable buttons) |
+| Glasses controls | Enable buttons, then press, tap or swipe on the glasses: each gesture gets a row with an action |
+| Head tracking: Start tracking | IMU on; connects the glasses if needed, camera stays off |
+| Calibrate | 5 poses: straight, up, down, left, right. Each prompt is spoken on the glasses; confirm with any glasses press, Confirm pose, or `C` |
+| Re-center | sets "straight ahead" only; keeps the up/down/left/right ranges |
 
 ## Data
 
@@ -45,6 +49,8 @@ The simulator streams real HEVC video and answers every command.
 | `data/photos/` | every photo, named `<time>_<phone_id>.jpg` |
 | `data/telemetry.csv` | one row per phone status (~2 s): battery, thermal, stream state, video kbit/s, decoded fps |
 | `data/audio/` | WAV recordings |
+| `data/settings.json` | gesture bindings and preview fps |
+| `data/calibration.json` | head calibration per phone id |
 
 ## Troubleshooting
 

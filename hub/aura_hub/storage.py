@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import csv
+import json
 import wave
 from datetime import datetime
 from pathlib import Path
@@ -69,6 +70,19 @@ class DataStore:
         recording.setsampwidth(2)
         recording.setframerate(sample_rate)
         return recording, path
+
+    def read_json(self, name: str) -> dict:
+        """Settings and calibration that survive a hub restart; {} if missing or unreadable."""
+        try:
+            value = json.loads((self.root / name).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return {}
+        return value if isinstance(value, dict) else {}
+
+    def write_json(self, name: str, value: dict) -> None:
+        temporary = self.root / f"{name}.tmp"
+        temporary.write_text(json.dumps(value, indent=2), encoding="utf-8")
+        temporary.replace(self.root / name)  # a crash mid-write leaves the old file intact
 
     def close(self) -> None:
         self._csv_file.close()

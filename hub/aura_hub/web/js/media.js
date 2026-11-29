@@ -93,18 +93,75 @@ export function drawBatteryHistory(points = []) {
   }
 }
 
-/** Pose is computed by the hub (aura_hub/head.py); this only draws it. */
-export function drawAttitude(pose, accel) {
+const deg = (v, none = "—") => (v == null ? none : `${Math.round(v)}°`);
+
+/** Everything is computed by the hub (aura_hub/head.py); this only draws it. */
+export function drawHead(head, accel) {
+  if (head) {
+    $("pitch").textContent = deg(head.pitch);
+    $("roll").textContent = deg(head.roll);
+    $("yaw").textContent = deg(head.heading, "no compass");
+    $("accel").textContent = accel ? accel.map((v) => v.toFixed(1)).join(" ") : "—";
+    $("rel-pitch").textContent = deg(head.rel?.pitch);
+    $("rel-yaw").textContent = deg(head.rel?.yaw);
+    $("rel-roll").textContent = deg(head.rel?.roll);
+    $("yaw-source").textContent = head.yaw_source ?? "none";
+    for (const [axis, value] of [["x", head.control?.x], ["y", head.control?.y]]) {
+      const bar = $(`ctl-${axis}-bar`);
+      bar.style.left = `${50 + Math.min(value ?? 0, 0) / 2}%`;
+      bar.style.width = `${Math.abs(value ?? 0) / 2}%`;
+      const [neg, pos] = axis === "x" ? ["left", "right"] : ["down", "up"];
+      $(`ctl-${axis}`).textContent = value == null ? "—" : value === 0 ? "0%" : `${Math.abs(value)}% ${value > 0 ? pos : neg}`;
+    }
+  }
+  drawHorizon(head?.rel ?? head);
+  drawPad(head?.control);
+}
+
+/** Dot at the control output: centre = straight ahead, edges = the calibrated extremes. */
+function drawPad(control) {
+  const canvas = $("pad");
+  const g = canvas.getContext("2d");
+  const s = canvas.width;
+  const m = 14;
+  g.clearRect(0, 0, s, s);
+  g.fillStyle = css("--card-2");
+  g.beginPath();
+  g.roundRect(m, m, s - 2 * m, s - 2 * m, 18);
+  g.fill();
+  g.strokeStyle = css("--line");
+  g.lineWidth = 2;
+  g.beginPath();
+  g.moveTo(s / 2, m);
+  g.lineTo(s / 2, s - m);
+  g.moveTo(m, s / 2);
+  g.lineTo(s - m, s / 2);
+  g.stroke();
+  if (!control) {
+    g.fillStyle = css("--muted");
+    g.font = "500 22px Geist, sans-serif";
+    g.textAlign = "center";
+    g.fillText("calibrate", s / 2, s / 2 - 14);
+    return;
+  }
+  const half = s / 2 - m - 12;
+  const x = s / 2 + ((control.x ?? 0) / 100) * half;
+  const y = s / 2 - (control.y / 100) * half;
+  g.fillStyle = css("--accent");
+  g.globalAlpha = 0.25;
+  g.beginPath();
+  g.arc(x, y, 22, 0, Math.PI * 2);
+  g.fill();
+  g.globalAlpha = 1;
+  g.beginPath();
+  g.arc(x, y, 9, 0, Math.PI * 2);
+  g.fill();
+}
+
+function drawHorizon(pose) {
   const rad = (d) => (d * Math.PI) / 180;
   const roll = rad(pose?.roll ?? 0);
   const pitch = rad(pose?.pitch ?? 0);
-  if (pose) {
-    const deg = (v) => (v == null ? "no magnetometer" : `${Math.round(v)}°`);
-    $("yaw").textContent = deg(pose.heading);
-    $("pitch").textContent = deg(pose.pitch);
-    $("roll").textContent = deg(pose.roll);
-    $("accel").textContent = accel ? accel.map((v) => v.toFixed(1)).join(" ") : "—";
-  }
   const canvas = $("horizon");
   const g = canvas.getContext("2d");
   const s = canvas.width;

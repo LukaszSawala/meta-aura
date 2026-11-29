@@ -44,3 +44,15 @@ Each entry: the choice, the evidence, and what would reverse it.
 ## D8 No video on the phone
 
 - The phone screen is meant to be off (T5). The dashboard shows the video.
+
+## D9 Control output from a 5-pose calibration
+
+- Each wearer and frame sits differently, and gyro units and axis signs are undocumented; T6 showed gravity on -X, the opposite of Meta's sample.
+- Calibration stores where "straight, full up, down, left, right" are, so ±100 % is that wearer's comfortable range whatever the units or signs.
+- Left/right uses the gyroscope integrated about the vertical (smooth, drifts; Re-center resets it), else the compass. No compass seen on testbed L yet (T6).
+- Reverse if T15 drift exceeds ±10 % per minute: fuse in the compass if the glasses have one.
+
+## D10 Prompts spoken by iOS text-to-speech
+
+- The SDK has no speaker API; MWDATSpeech (1.1.0) only transcribes.
+- iOS plays speech on the current Bluetooth output, normally the glasses. Background playback is untested (T13).

@@ -10,7 +10,7 @@ import time
 from dataclasses import dataclass
 from enum import IntEnum
 
-VERSION = 2
+VERSION = 3
 
 HEADER = struct.Struct("<BQ")  # kind:u8, sent_at_ms:u64 (sender's wall clock)
 VIDEO_FLAGS = struct.Struct("<B")

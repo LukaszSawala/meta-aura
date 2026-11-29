@@ -42,3 +42,5 @@ Re-run the script after any pull that changes `ios/project.yml` or adds or remov
 | "maximum number of apps for free development profiles" | a free team allows 3 apps per device | delete an old development app (e.g. CameraAccess) from the iPhone |
 | Capability "Hotspot Configuration" not supported | free accounts cannot use the glasses' Wi-Fi transport | do not add it; this app uses Bluetooth Classic ([decisions.md](decisions.md), D1) |
 | Hub stays `offline` | wrong URL, firewall, or different network | check the URL the hub prints; [hub.md](hub.md) |
+| Hub stays `offline`, hub log says "rejected a phone speaking protocol N" | the app is older than the hub | pull, `ios/scripts/bootstrap.sh`, rebuild |
+| Ping glasses speaks on the phone speaker | the glasses are not the iPhone's Bluetooth audio output | pick them in Control Center > AirPlay; "Spoke … via" names the output used |

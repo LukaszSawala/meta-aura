@@ -7,7 +7,7 @@ Update this file when a test runs. Every number has a date and a testbed.
 | Part | State |
 |---|---|
 | Hub + dashboard | works with the simulator: 2 testbeds at once, HEVC decode, photos, mic, motion, button action; `uv run pytest` passes |
-| AuraBridge app | builds (Xcode 26.4) and runs on testbed L since 2026-11-29; changes after commit 8c54c95 are unbuilt |
+| AuraBridge app | builds (Xcode 26.4) and runs on testbed L since 2026-11-29; changes after commit 8c54c95 are unbuilt (protocol 3, speech, gestures, new screen) |
 | Video path | changed from "phone decodes + sends JPEG" (measured below) to "phone forwards HEVC, hub decodes" (unmeasured, T10) |
 
 ## Measured
@@ -34,6 +34,10 @@ T1–T5 and the 2026-11-29 log rows were measured with the earlier prototype (Me
 | T9 idle survival | phone locked, session on, stream off, ≥ 1 h | Phone pill never turns "silent" |
 | T10 HEVC forwarding | stream 720p 24 fps with AuraBridge | dashboard shows decoded fps ≥ 20, kbit/s, latency vs T4 |
 | T11 microphone | A: Mic with the app open. B: lock the phone, then Mic | waveform moves; Record WAV gives a file > 44 bytes; for a failure, the error text in Events |
+| T12 sensors without a stream | Disconnect; on the dashboard press Start tracking only | session reaches started, motion samples count up, camera stays stopped |
+| T13 speech on the glasses | A: Ping glasses with the app open. B: phone locked, Calibrate from the dashboard | heard in the glasses; Events `said … via` names the glasses; for B, whether iOS speaks from the background |
+| T14 gesture names | Enable buttons; press capture, tap, swipe each way, long-press | every gesture appears in Glasses controls; note the names and sources |
+| T15 gyro yaw | Calibrate, then turn your head 90° left and back 10 times | control x returns to within ±10 % of 0 (drift); note yaw degrees vs the real 90° (gyro units are assumed rad/s) |
 
 ## Results log
 

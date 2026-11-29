@@ -226,15 +226,35 @@ final class Glasses {
     }
   }
 
-  func deviceStatus() -> [String: Any] {
-    var status: [String: Any] = ["available": activeDevice != nil]
-    guard let id = activeDevice, let device = wearables.deviceForIdentifier(id) else { return status }
-    status["name"] = device.name.isEmpty ? "Meta glasses" : device.name
-    status["link"] = String(describing: device.linkState)
-    if let battery = device.batteryLevel, battery > 0 { status["battery"] = battery }
-    status["charging"] = String(describing: device.chargingState)
-    status["thermal"] = String(describing: device.thermalLevel)
-    status["worn"] = String(describing: device.donState)
+  /// The SDK's device properties are not observable; Bridge polls this every 2 s.
+  func info() -> GlassesInfo {
+    guard let id = activeDevice, let device = wearables.deviceForIdentifier(id) else { return GlassesInfo() }
+    return GlassesInfo(
+      available: true,
+      name: device.name.isEmpty ? "Meta glasses" : device.name,
+      link: String(describing: device.linkState),
+      battery: device.batteryLevel.flatMap { $0 > 0 ? Int($0) : nil },
+      charging: String(describing: device.chargingState),
+      thermal: String(describing: device.thermalLevel),
+      worn: String(describing: device.donState))
+  }
+}
+
+struct GlassesInfo: Equatable {
+  var available = false
+  var name: String?
+  var link: String?
+  var battery: Int?
+  var charging: String?
+  var thermal: String?
+  var worn: String?
+
+  var status: [String: Any] {
+    var status: [String: Any] = ["available": available]
+    let fields: [(String, Any?)] = [
+      ("name", name), ("link", link), ("battery", battery), ("charging", charging), ("thermal", thermal), ("worn", worn),
+    ]
+    for (key, value) in fields { if let value { status[key] = value } }
     return status
   }
 }

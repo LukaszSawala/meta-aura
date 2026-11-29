@@ -36,8 +36,8 @@ final class Sensors {
   static let inputsLinked = false
   #endif
 
-  private var motionStatus = "off"
-  private var inputsStatus = "off"
+  private(set) var motionStatus = "off"
+  private(set) var inputsStatus = "off"
   /// Samples received from the SDK since Motion attached (before throttling). 0 while "started" = no data.
   private var motionSamples = 0
   private let hub: HubClient
@@ -74,6 +74,12 @@ final class Sensors {
     #endif
     motionStatus = "off"
     inputsStatus = "off"
+  }
+
+  /// Requested; attaches once the session has started.
+  func waiting(_ capability: String) {
+    guard (capability == "motion" ? motionStatus : inputsStatus) != "waiting" else { return }
+    report(capability, "waiting", "connecting to the glasses")
   }
 
   private func report(_ capability: String, _ result: String, _ detail: String = "") {
@@ -161,7 +167,9 @@ final class Sensors {
       report("motion", "receiving", "first sample from \(sample.source) has: \(fields.joined(separator: ", "))")
     }
     let now = ProcessInfo.processInfo.systemUptime
-    guard now - lastMotionSentAt >= motionSendInterval else { return }
+    // 0.8: samples at exactly the requested rate jitter; a strict limit would drop every other one,
+    // and the hub integrates the gyroscope over the gaps.
+    guard now - lastMotionSentAt >= motionSendInterval * 0.8 else { return }
     lastMotionSentAt = now
     var message: [String: Any] = [
       "type": "motion",
@@ -249,15 +257,37 @@ final class Sensors {
     report("inputs", "ended", "event stream ended; Enable buttons re-attaches")
   }
 
+  /// `gesture` names the input for hub bindings, e.g. "capture:shortPress", "nav:up", "select".
   private func forward(_ event: InputEvent) {
     var message: [String: Any] = ["type": "input", "event": String(describing: event)]
-    if case let .capture(pressType, source, _) = event {
-      message["kind"] = "capture"
-      message["press"] = String(describing: pressType)
+    switch event {
+    case .nav(let direction, let source, _):
+      message["gesture"] = "nav:\(direction)"
       message["source"] = String(describing: source)
-      message["capture_short_press"] = (pressType == .shortPress && source == .captureButton)
+    case .select:
+      message["gesture"] = "select"
+    case .back:
+      message["gesture"] = "back"
+    case .button(let button, let source, _):
+      message["gesture"] = "button:\(button)"
+      message["source"] = String(describing: source)
+    case .capture(let pressType, let source, _):
+      message["gesture"] = "capture:\(pressType)"
+      message["source"] = String(describing: source)
+    case .drag(let action, let x, let y, let dx, let dy, _, _):
+      message["gesture"] = "drag:\(action)"
+      message["drag"] = [Double(x), Double(y), Double(dx), Double(dy)]
+    @unknown default:
+      message["gesture"] = "other"
     }
+    if message["source"] == nil, let source = Self.source(in: message["event"] as? String) { message["source"] = source }
     hub.sendJSON(message)
+  }
+
+  /// The source of cases whose payload this file does not unpack, read from the event's description.
+  private static func source(in description: String?) -> String? {
+    guard let description else { return nil }
+    return ["captouch", "captureButton", "actionButton"].first { description.contains($0) }
   }
   #endif
 }

@@ -5,7 +5,9 @@ export const state = {
   selected: null, // phone id this tab watches
   status: {}, // phone id -> latest status event
   history: {}, // phone id -> battery points
-  settings: {}, // hub settings
+  settings: {}, // hub settings: preview_fps, bindings {gesture: action}
+  gestures: [], // [{gesture, source}] seen by the hub or bound
+  actions: [], // what a gesture can be bound to
   names: {}, // phone id -> last known name, to label a phone while it is offline
   photos: 0,
 };

@@ -50,9 +50,23 @@ export function renderPhones() {
   $("viewfinder").classList.toggle("live", (stats.decoded_fps ?? 0) > 0);
 }
 
+const ACTION_LABELS = { photo: "photo", toggle_stream: "toggle stream", toggle_mic: "toggle mic",
+  recenter: "re-center head", calibrate: "start calibration", none: "log only" };
+
 export function renderSettings() {
-  const action = state.settings.button_action;
-  if (action && document.activeElement !== $("button-action")) $("button-action").value = action;
+  const table = $("bindings");
+  const key = state.gestures.map((g) => g.gesture).join() + "|" + state.actions.join();
+  if (table.dataset.key !== key && !table.contains(document.activeElement)) {
+    table.dataset.key = key;
+    const options = state.actions.map((a) => `<option value="${a}">${ACTION_LABELS[a] ?? a}</option>`).join("");
+    table.innerHTML = state.gestures.length
+      ? state.gestures.map((g) => `<tr data-gesture="${g.gesture}"><td><span class="mono">${g.gesture}</span>${g.source ? `<small>${g.source}</small>` : ""}</td><td><select>${options}</select></td></tr>`).join("")
+      : `<tr><td class="muted">no gestures yet</td></tr>`;
+  }
+  for (const row of table.querySelectorAll("tr[data-gesture]")) {
+    const select = row.querySelector("select");
+    if (document.activeElement !== select) select.value = state.settings.bindings?.[row.dataset.gesture] ?? "none";
+  }
   if (state.settings.preview_fps && document.activeElement !== $("pfps")) {
     $("pfps").value = state.settings.preview_fps;
     $("pfps-v").textContent = `${state.settings.preview_fps} fps`;
@@ -102,16 +116,37 @@ export function renderStatus() {
   const samples = sensors.motion_samples ? ` · ${sensors.motion_samples} samples` : "";
   $("motion-state").textContent = sensors.motion_linked === false ? "not linked" : pretty(sensors.motion ?? "off") + samples;
   $("inputs-state").textContent = sensors.inputs_linked === false ? "not linked" : pretty(sensors.inputs ?? "off");
-  $("btn-motion").textContent = off.includes(sensors.motion) ? "Start motion" : "Stop motion";
+  $("btn-motion").textContent = off.includes(sensors.motion) ? "Start tracking" : "Stop tracking";
   $("btn-inputs").textContent = off.includes(sensors.inputs) ? "Enable buttons" : "Disable buttons";
 }
 
+const flash = (el) => {
+  el.classList.remove("blink", "hit");
+  void el.offsetWidth;
+  el.classList.add(el.tagName === "TR" ? "hit" : "blink");
+};
+
 export function renderInput(event) {
   const box = $("last-input");
-  box.textContent = `${new Date().toLocaleTimeString([], { hour12: false })}  ${event.event}`;
-  box.classList.remove("blink");
-  void box.offsetWidth;
-  box.classList.add("blink");
+  box.textContent = `${new Date().toLocaleTimeString([], { hour12: false })}  ${event.gesture ?? "?"}  ·  ${event.event ?? ""}`;
+  flash(box);
+  const row = [...$("bindings").querySelectorAll("tr[data-gesture]")].find((r) => r.dataset.gesture === event.gesture);
+  if (row) flash(row);
+}
+
+export function renderCalibration() {
+  const c = selectedPhone()?.calibration ?? {};
+  $("calib-tag").textContent = c.active ? `calibrating ${c.index + 1}/${c.total}` : c.calibrated ? `calibrated ${c.calibrated_at?.replace("T", " ") ?? ""}` : c.centered ? "centered only" : "not calibrated";
+  $("calib-tag").classList.toggle("live", !!c.calibrated && !c.active);
+  $("wizard").hidden = !c.active;
+  $("calib-hint").hidden = !!c.active;
+  $("btn-calibrate").disabled = !!c.active;
+  if (!c.active) return;
+  $("wizard-prompt").textContent = c.message;
+  [...$("steps").children].forEach((li, i) => {
+    li.classList.toggle("done", i < c.index);
+    li.classList.toggle("now", i === c.index);
+  });
 }
 
 export function addPhoto(event) {

@@ -14,10 +14,20 @@ final class Bridge {
   private(set) var hubURL: String
   private(set) var name: String
   private(set) var lastError: String?
+  // Readouts for the phone screen, refreshed with every status (every 2 s and after each change).
+  private(set) var glassesInfo = GlassesInfo()
+  private(set) var motionText = "off"
+  private(set) var inputsText = "off"
+  private(set) var micOn = false
+  private(set) var lastSpoken: String?
 
   @ObservationIgnored private let hub = HubClient()
   @ObservationIgnored private let microphone = Microphone()
   @ObservationIgnored private let sensors: Sensors
+  @ObservationIgnored private let speaker = Speaker()
+  // Motion and Inputs attach only to a started session; these hold a request until it starts.
+  @ObservationIgnored private var pendingMotionHz: Int?
+  @ObservationIgnored private var pendingInputs = false
   @ObservationIgnored private var photo: PhotoRequest?
   @ObservationIgnored private var streamOwner: StreamOwner?  // nil: nobody wants the camera on
   @ObservationIgnored private var startWhenReady = false  // start or restart once the session allows
@@ -90,6 +100,24 @@ final class Bridge {
       })
   }
 
+  // MARK: Phone screen
+
+  func connectGlasses() {
+    glasses.startSession()
+    sendStatus()
+  }
+
+  func disconnectGlasses() {
+    stopSession()
+    sendStatus()
+  }
+
+  /// Speaks through the glasses: proves the link and the audio route in one step.
+  func pingGlasses() {
+    say(glasses.isSessionStarted ? "AuraBridge connected." : "AuraBridge here. The glasses session is off.")
+    sendStatus()
+  }
+
   // MARK: Commands
 
   private func handle(_ text: String) {
@@ -97,10 +125,7 @@ final class Bridge {
     switch command.name {
     case "status": break
     case "start_session": glasses.startSession()
-    case "stop_session":
-      stopStream()
-      microphone.stop()
-      glasses.stopSession()
+    case "stop_session": stopSession()
     case "start_stream":
       configure(command)
       requestStream(for: .user)
@@ -116,13 +141,18 @@ final class Bridge {
     case "mic_start": startMicrophone()
     case "mic_stop": microphone.stop()
     case "motion_start":
-      guard let session = startedSession() else { return }
-      sensors.startMotion(session: session, hz: command.int("hz") ?? 15)
-    case "motion_stop": sensors.stopMotion()
+      pendingMotionHz = command.int("hz") ?? 15
+      attachSensorsWhenStarted()
+    case "motion_stop":
+      pendingMotionHz = nil
+      sensors.stopMotion()
     case "inputs_start":
-      guard let session = startedSession() else { return }
-      sensors.startInputs(session: session)
-    case "inputs_stop": sensors.stopInputs(session: glasses.session)
+      pendingInputs = true
+      attachSensorsWhenStarted()
+    case "inputs_stop":
+      pendingInputs = false
+      sensors.stopInputs(session: glasses.session)
+    case "say": say(command.string("text") ?? "")
     default: report("Unknown command: \(command.name)")
     }
     sendStatus()
@@ -133,12 +163,31 @@ final class Bridge {
     if let fps = command.int("fps"), [2, 7, 15, 24, 30].contains(fps) { glasses.frameRate = UInt(fps) }
   }
 
-  private func startedSession() -> DeviceSession? {
+  private func stopSession() {
+    stopStream()
+    microphone.stop()
+    pendingMotionHz = nil
+    pendingInputs = false
+    glasses.stopSession()
+  }
+
+  /// Starts the session if needed; no camera stream is required for Motion or Inputs.
+  private func attachSensorsWhenStarted() {
+    guard pendingMotionHz != nil || pendingInputs else { return }
     guard glasses.isSessionStarted, let session = glasses.session else {
-      report("Connect the glasses first (start a session).")
-      return nil
+      if !glasses.hasSession { glasses.startSession() }
+      if pendingMotionHz != nil { sensors.waiting("motion") }
+      if pendingInputs { sensors.waiting("inputs") }
+      return
     }
-    return session
+    if let hz = pendingMotionHz {
+      pendingMotionHz = nil
+      sensors.startMotion(session: session, hz: hz)
+    }
+    if pendingInputs {
+      pendingInputs = false
+      sensors.startInputs(session: session)
+    }
   }
 
   private func requestStream(for owner: StreamOwner) {
@@ -158,9 +207,14 @@ final class Bridge {
     if !glasses.hasSession {
       streamOwner = nil  // a new session starts with the camera off
       startWhenReady = false
+      pendingMotionHz = nil
+      pendingInputs = false
       sensors.reset()
       failPhoto("session ended")
-    } else if !glasses.streamActive {
+      return sendStatus()
+    }
+    attachSensorsWhenStarted()
+    if !glasses.streamActive {
       if startWhenReady, streamOwner != nil {
         if glasses.isSessionStarted {
           startWhenReady = false
@@ -246,6 +300,19 @@ final class Bridge {
     sendStatus()
   }
 
+  // MARK: Speech
+
+  private func say(_ text: String) {
+    guard !text.isEmpty else { return }
+    do {
+      let route = try speaker.say(text, microphoneRunning: microphone.isRunning)
+      lastSpoken = "\"\(text)\" via \(route.isEmpty ? "no output" : route)"
+      hub.sendJSON(["type": "said", "text": text, "route": route])
+    } catch {
+      report("Could not speak: \((error as NSError).localizedDescription) (code \((error as NSError).code))")
+    }
+  }
+
   // MARK: Status
 
   private func report(_ message: String) {
@@ -254,6 +321,10 @@ final class Bridge {
   }
 
   private func sendStatus() {
+    glassesInfo = glasses.info()
+    motionText = sensors.motionStatus
+    inputsText = sensors.inputsStatus
+    micOn = microphone.isRunning
     guard hubConnected else { return }
     let phone = UIDevice.current
     let app: String =
@@ -273,7 +344,7 @@ final class Bridge {
       "mic": microphone.isRunning,
       "photo_pending": photo != nil,
       "video_bytes_sent": hub.videoBytesSent,
-      "glasses": glasses.deviceStatus(),
+      "glasses": glassesInfo.status,
       "handset": [
         "battery": phone.batteryLevel >= 0 ? Int((phone.batteryLevel * 100).rounded()) : -1,
         "charging": phone.batteryState == .charging || phone.batteryState == .full,

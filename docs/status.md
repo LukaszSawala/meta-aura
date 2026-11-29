@@ -42,4 +42,5 @@ T1–T5 and the 2026-11-29 log rows were measured with the earlier prototype (Me
 | 2026-11-29 | L | T6 Inputs | pass | capture-button press reached the hub and triggered a photo; free team + Developer Mode suffice |
 | 2026-11-29 | L | T6 Motion | unclear | attached and started, dashboard showed nothing; the prototype drew only orientation quaternions and did not count samples |
 | 2026-11-29 | L | T11 microphone | fail | status never reported mic on; WAV was 44 bytes (header only); the app was in the background the whole time |
+| 2026-11-29 | L | T11 microphone | pass | second run of the prototype; foreground/background state not recorded |
 | 2026-11-29 | L | battery, mixed use | 96% → 90% in 15 min | session on throughout, ~2.4 min streaming at 720p, motion on ~10 min; not a clean T7 |

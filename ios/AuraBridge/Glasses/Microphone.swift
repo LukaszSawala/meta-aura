@@ -10,8 +10,8 @@ enum MicrophoneError: LocalizedError {
 
   var errorDescription: String? {
     switch self {
-    case .permissionDenied: "Microphone permission is off (iPhone Settings > Aura Bridge)."
-    case .permissionNeedsForeground: "Open Aura Bridge on the phone once to answer the microphone prompt."
+    case .permissionDenied: "Microphone permission is off (iPhone Settings > AuraBridge)."
+    case .permissionNeedsForeground: "Open AuraBridge on the phone once to answer the microphone prompt."
     case .glassesMicUnavailable: "The glasses microphone (Bluetooth HFP) is not available."
     case .audioSession(let reason): "iOS refused the audio session: \(reason)"
     }

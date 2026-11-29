@@ -47,7 +47,7 @@ struct RootView: View {
           Text("The hub prints its Phone URL on start. After that you can lock this phone.")
         }
       }
-      .navigationTitle("Aura Bridge")
+      .navigationTitle("AuraBridge")
     }
     .onAppear {
       hubURL = bridge.hubURL

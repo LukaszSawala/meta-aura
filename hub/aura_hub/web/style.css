@@ -58,7 +58,12 @@ body {
   backdrop-filter: blur(16px);
   border-bottom: 1px solid var(--line);
 }
-.brand { display: flex; align-items: baseline; gap: 10px; }
+.brand { display: flex; align-items: center; gap: 10px; }
+.mark {
+  width: 46px; height: 20px; background: var(--ink);
+  -webkit-mask: url(/static/logo.png) center / contain no-repeat;
+  mask: url(/static/logo.png) center / contain no-repeat;
+}
 .logo { font-weight: 800; font-size: 19px; letter-spacing: 0.18em; }
 .sub { color: var(--muted); font-size: 13px; }
 .tabs { display: flex; gap: 2px; padding: 3px; border: 1px solid var(--line); border-radius: 999px; }

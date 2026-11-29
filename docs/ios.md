@@ -39,5 +39,6 @@ Re-run the script after any pull that changes `ios/project.yml` or adds or remov
 | "Your team has no devices from which to generate a provisioning profile" | Xcode has not seen this iPhone | Plug in, unlock, select the iPhone as run destination, click Try Again |
 | "Untrusted Developer" on launch | first install from this Apple ID | iPhone Settings > General > VPN & Device Management > trust |
 | "Build input file cannot be found" | project out of date with the files | `ios/scripts/bootstrap.sh` |
+| "maximum number of apps for free development profiles" | a free team allows 3 apps per device | delete an old development app (e.g. CameraAccess) from the iPhone |
 | Capability "Hotspot Configuration" not supported | free accounts cannot use the glasses' Wi-Fi transport | do not add it; this app uses Bluetooth Classic ([decisions.md](decisions.md), D1) |
 | Hub stays `offline` | wrong URL, firewall, or different network | check the URL the hub prints; [hub.md](hub.md) |

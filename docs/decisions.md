@@ -63,3 +63,49 @@ Each entry: the choice, the evidence, and what would reverse it.
 
 - The SDK has no speaker API; MWDATSpeech (1.1.0) only transcribes.
 - iOS plays speech on the current Bluetooth output, normally the glasses. Background playback is untested (T13).
+
+## D12 Robots live in this repo
+
+- The hub is meant to be the ground station for glasses and robots (README "Planned"). One repo keeps the robot docs, the ROS workspace and the dashboard in step.
+- Chosen by Lukasz, 2026-12-06. Robot code lives under `robots/`; robot docs in `docs/robots.md` and `robots/<robot>/README.md`.
+- Reverse if robot work stops sharing anything with the hub.
+
+## D13 ROS 2 Humble on Ubuntu 22.04 in VMware Workstation
+
+- Yahboom's course and VM image target Ubuntu 22.04 + Humble in VMware, and their agent image is `microros/micro-ros-agent:humble`.
+- Evidence: the Yahboom car was driven from this VM on 2026-12-06.
+- Cost: inside VMware the RTX 4080 is not used directly, so simulation and GPU perception may be slow (unmeasured, R9).
+- Reverse if R9 fails: WSL2 or dual-boot Ubuntu, decided with Lukasz.
+
+## D14 Vendor workspaces stay outside the repo (replaced by D15, 2026-12-06)
+
+- Yahboom's packages (`yahboomcar_ws`) come with their VM image and downloads. A copy here would freeze one snapshot and mix their code with ours.
+- `robots/yahboom/README.md` records where they are and which packages we use.
+- Reverse for a package we need to change: copy that one package into `robots/ros_ws/src/` and note the source version in its README.
+
+## D15 Yahboom's code is kept in the repo, under `robots/yahboom/vendor/`
+
+- Decided by Lukasz, 2026-12-06 (O9), because Yahboom's code is public already. A copy puts the robot model and launch files next to our work and survives a VM rebuild. Yahboom's `package.xml` files declare no license (`TODO`).
+- Copied 2026-12-06 from the factory VM (image V2.1.1): the 15 Yahboom packages of `~/yahboomcar_ws/src`, the ESP32 and micro-ROS firmware samples, firmware images V1.1.3/V2.0.0/V2.1.0 and the agent script. 31 MB.
+- Left out, both third-party: `robot_localization` (upstream, `ros-humble-robot-localization` from apt) and dlib's 96 MB `shape_predictor_68_face_landmarks.dat` (GitHub warns above 50 MB). `robots/yahboom/vendor/README.md` says how to get them.
+- Kept apart from `robots/ros_ws/src/` so one `colcon build` there does not build a second copy of the packages the VM's `~/.bashrc` already sources.
+- Files stay as Yahboom shipped them; a file we change moves to our own folder (as `robots/yahboom/tools/config_robot.py` did).
+
+## D16 Robot credentials live outside the repo
+
+- Decided by Lukasz, 2026-12-06 (O10): scripts in git read Wi-Fi name, password and IDs from a hidden file outside the repo.
+- `robots/yahboom/tools/config_robot.py` reads `~/.config/meta-aura/yahboom.env` (another path via `YAHBOOM_ENV`); `yahboom.env.example` lists the keys.
+
+## D17 No battery guard for the Yahboom car
+
+- Decided by Lukasz, 2026-12-07 (was O12). The empty battery on 2026-12-06 came from charging over USB-C, which only powers the board (status.md); the 8.4 V charger fixes the cause, so a guard would treat a symptom.
+- The setup steps in robots.md say to charge with the 8.4 V charger; `/battery` (volts × 10, 1 Hz) is there if a need shows up.
+- Reverse if the battery runs flat again on a correctly charged car, e.g. during long unattended runs.
+
+## D18 Our own description and bringup packages for the Yahboom car, built step by step
+
+- Decided by Lukasz, 2026-12-07 (was O11): `aura_yahboom_description` (Yahboom's URDF with links renamed to the frames the car stamps, a `base_footprint` root, measured dimensions) and `aura_yahboom_bringup` (one launch for everything the car needs on the VM). Yahboom's packages stay in `vendor/` as reference.
+- Evidence: the URDF names `imu_Link`/`radar_Link` while the car stamps `imu_frame`/`laser_frame`; the lidar is 0.079 m above `base_link` in the URDF and 0.094 m in Yahboom's static link; their bringup leaves out the lidar link and loads an IMU-filter file it never uses (robots/yahboom/README.md, Frames). One model then serves RViz, TF and the simulator (O3).
+- Order: (1) model + wheel odometry, measured on the floor; (2) add IMU fusion and measure again; (3) SLAM. Each step's gain is measured before the next.
+- Alex Gomez's MIT-licensed code for this car (https://github.com/alexandergmzx/yahboomcar-ros2) is reused where it fits, with credit (Lukasz, 2026-12-07); claims from it are tested on our car first (robots/yahboom/README.md).
+- Reverse if a maintained community package for this car turns out more accurate than ours on the same tests.

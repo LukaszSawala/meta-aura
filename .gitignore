@@ -16,3 +16,9 @@ ios/Config/Local.xcconfig
 xcuserdata/
 DerivedData/
 build/
+
+# Robots: ROS build output and recordings
+robots/ros_ws/build/
+robots/ros_ws/install/
+robots/ros_ws/log/
+robots/data/

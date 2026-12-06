@@ -1,6 +1,7 @@
 # Status
 
-Update this file when a test runs. Every number has a date and a testbed.
+Update this file when a test runs. Every number has a date and a testbed (glasses) or robot.
+Glasses come first; robots are under [Robots](#robots).
 
 ## Current state (2026-11-29)
 
@@ -55,3 +56,42 @@ T1–T5 and the 2026-11-29 log rows were measured with the earlier prototype (Me
 | 2026-11-29 | L | T6 pitch sign | resolved | calibrated full up = -44.8°, down = +42.0° under "up is -accel": the sign was wrong. Now up is +accel, as in Meta's GlassesAim.swift; saved calibrations are converted |
 | 2026-11-29 | L | head tracking | drift | after ~15 head movements left/right had drifted; Re-center fixed it. Then: 15 Hz, rectangle integration. Now 30 Hz, trapezoid, raw samples logged (T15) |
 | 2026-11-29 | L | battery, mixed use | 76% → 51% in 67 min | 20:18–21:25, session mostly on, camera mostly off, motion and buttons on part of the time (telemetry.csv) |
+
+## Robots
+
+Robots: **Y** Yahboom ESP32 micro-ROS car, factory firmware. **F** Freenove FNK0041, Bluetooth sketch 06.4. VM: Yahboom's factory image V2.1.1 (Ubuntu 22.04.3, ROS 2 Humble), VMware Workstation on the Windows laptop.
+
+### Current state (2026-12-06)
+
+| Part | State |
+|---|---|
+| Y | firmware V2.1.0; connects to the VM's agent over Wi-Fi; topics, rates and frames recorded (R1, robots/yahboom/README.md); publishes no TF |
+| F | works standalone with Freenove's app; nothing on the ROS graph yet (R5, R6) |
+| Simulation | none; Yahboom ships no Gazebo package (robots/yahboom/README.md) |
+| Apartment scan | RTAB-Map iOS app downloaded 2026-12-06; no scan yet (R7) |
+
+### Open tests
+
+| Test | Procedure | Pass |
+|---|---|---|
+| R1 Y topics | robot connected: `ros2 topic list -t`; for each topic `ros2 topic hz` and `ros2 topic info -v`; `ros2 run tf2_tools view_frames` | table in robots/yahboom/README.md filled; TF tree PDF saved under `robots/data/` |
+| R2 Y vendor model | `grep -c "<inertial\|<collision" <path>/MicroROS.urdf`; `check_urdf`; `ros2 launch yahboomcar_description display_launch.py` | counts noted; model loads; its frame names match R1's TF tree (list any differences) |
+| R3 Y drive | Yahboom lessons 08.5 and 08.6 (linear and angular speed calibration); note wheel layout | measured vs commanded speed before and after; skid-steer or not recorded in the robot README |
+| R4 VM network | reboot laptop and VM; start agent; power robot | session within 30 s without changing robot settings |
+| R5 F timeout firmware | sketch 06.4 plus: stop if no command for 300 ms. Wheels up; send `A#100#100#` once over USB serial | wheels stop within 0.5 s; flashed version recorded here |
+| R6 F from the VM | USB passthrough of the CH340 to the VM (`/dev/ttyUSB0`, user in `dialout`); wait 2 s after opening; send `A#100#100#`, then `A#0#0#` | wheels turn, then stop; battery line `I#…#` arrives every 3 s |
+| R7 apartment scan | RTAB-Map iOS app, whole apartment in one session, ending where it started | loop closures accepted; exported mesh and database copied to `robots/data/scans/` with date; drift at the start/end point noted |
+| R8 phone map vs lidar map | build a 2D map with Y's lidar; slice the R7 scan at Y's lidar height; overlay | mean misalignment of walls in cm; list objects in one map and not the other |
+| R9 simulator in the VM | run Gazebo Fortress with a lidar robot in a world built from R7 | real-time factor ≥ 1.0 with the lidar running, or the measured value |
+
+### Results log
+
+| Date | Robot | Test | Result | Notes |
+|---|---|---|---|---|
+| 2026-12-06 | Y | teleop from the VM | pass | reported by Lukasz; details not recorded |
+| 2026-12-06 | VM | settings read without the robot | — | `ip -4 a`: `ens33` 192.168.178.248/24, DHCP, gateway 192.168.178.1 (bridged). `~/.bashrc`: `ROS_DOMAIN_ID=20`, sources `/opt/ros/humble` + Yahboom workspaces. Agent: `~/start_agent_computer.sh` → Docker `micro-ros-agent:humble udp4 --port 8090 -v4` (container running, no session in its log). Robot config script: agent 192.168.178.248:8090, domain 20, empty namespace. `apt-get update`: ROS key expired (`EXPKEYSIG F42ED6FBAB17C654`) |
+| 2026-12-06 | Y | agent connection, battery empty | fail | car switched on, USB to the VM. Settings read back over USB: V2.1.0, agent 192.168.178.248:8090, domain 20, `CAR_TYPE_COMPUTER`, empty namespace. Boot log: joined Wi-Fi as 192.168.178.10, logged `ROS Domain ID:20`, then nothing for 40 s. `tcpdump` on the VM: ARP from the car, never an ARP for .248 and no UDP; the VM pinged the car (4/4, 51–111 ms). The buzzer beeped without stop; the battery had been on USB-C only, which does not charge it |
+| 2026-12-06 | Y | agent connection, battery charged | pass | after charging with the 8.4 V charger, same settings and network: session at once, UDP both ways on 8090; `/battery` read 82 (8.2 V). One failure and one success, so "empty battery stops the firmware before the agent" is observed, not proven |
+| 2026-12-06 | Y | R1 topics | pass | node `/YB_Car_Node`. 20 s counts: `/scan` 12.3 Hz, `/imu` 24.4 Hz, `/odom_raw` 10.9 Hz, `/battery` 1.0 Hz; subscriptions `/cmd_vel`, `/beep`, `/servo_s1`, `/servo_s2`; all RELIABLE, VOLATILE. Frames `laser_frame`, `imu_frame`, `odom_frame` → `base_footprint`. `view_frames`: no TF. `/scan` 360 points, 1°, 0.12–8 m. Table in robots/yahboom/README.md; output in `robots/data/r1/` |
+| 2026-12-06 | Y | R2, first half | pass | `~/yahboomcar_ws/src/yahboomcar_description/urdf/MicroROS.urdf` (md5 c78d1a26…, same as the installed copy): `grep -c "<inertial\|<collision"` = 18 (9 + 9). `check_urdf`: parses, robot `micro4.0`, root `base_link` with 7 children (`imu_Link`, `jq1_Link`→`jq2_Link`, `radar_Link`, `yh_Link`, `yq_Link`, `zh_Link`, `zq_Link`). Second half, without RViz: the car sends no TF, and the URDF's `imu_Link`/`radar_Link` differ from the stamped `imu_frame`/`laser_frame`; Yahboom bridges them with static links (IMU offset equal to the URDF's; lidar 0.094 m vs the URDF's 0.079 m). Still open: the RViz launch (needs the VM's desktop) |
+| 2026-12-07 | scan | apartment scan `scan-ams-v1.db` (RTAB-Map iOS 0.24.2, 325 MB; Windows shared folder, `/mnt/hgfs/SHARED-VM/` in the VM) | partial | 4 sessions, 23:35–23:58 on 2026-12-06, 1249 nodes, 148 loop closures; all sessions linked. The first 2 min 40 s (nodes 1–152) sit 5–9 m away from the rest: tracking jumped 5.9 m in 6.6 s, and only 2 loop-closure links tie that part in. No 2D map or mesh stored; exporting needs RTAB-Map's tools, blocked by the expired ROS apt key |

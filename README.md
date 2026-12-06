@@ -1,12 +1,21 @@
 # Meta Aura
 
-Mission control for Meta AI glasses (tested on Oakley Meta HSTN), built to grow into control of home robots.
+Mission control for Meta AI glasses (tested on Oakley Meta HSTN) and home robots.
 The glasses stream their camera, microphone, motion sensor and button presses through an iPhone to a hub on a laptop.
 A browser dashboard on the hub shows all of it live and sends commands back.
+The robots run on ROS 2 in an Ubuntu VM on the same laptop; joining them to the hub is not built yet.
 
+```mermaid
+flowchart LR
+  G["Glasses"] -- "Bluetooth" --> P["iPhone: AuraBridge"]
+  P -- "WebSocket" --> H["Hub (laptop)"]
+  H --> D["Dashboard (browser)"]
+  Y["Yahboom car"] -- "Wi-Fi, micro-ROS" --> R["ROS 2 in the VM (laptop)"]
+  F["Freenove 4WD"] -. "planned" .-> R
+  R -. "planned" .- H
 ```
-Glasses ──Bluetooth──► iPhone: AuraBridge ──WebSocket──► Hub (laptop) ──► Dashboard (browser)
-```
+
+Solid lines work today; dashed ones are planned ([docs/robots.md](docs/robots.md)).
 
 The iPhone only relays: it forwards the camera's compressed video unchanged and turns hub commands into SDK calls.
 Everything that decides or computes (video decoding, button actions, head tracking) runs in the hub, so changing behaviour needs no app rebuild.
@@ -28,7 +37,8 @@ Measured on real glasses (details and dates in [docs/status.md](docs/status.md))
 
 Not yet tested on glasses: touchpad gestures and triple presses (T14), speech with the phone locked (T13), drift after the latest fixes (T15).
 
-Planned: robots on the dashboard (Yahboom microROS rover, Freenove 4WD), "drive to where I look", head-tilt teleoperation.
+Robots (details in [docs/robots.md](docs/robots.md)): the Yahboom micro-ROS car is driven from ROS 2 in the VM; the Freenove 4WD is not on ROS yet.
+Planned: robots on the dashboard, "drive to where I look", head-tilt teleoperation.
 
 ## The dashboard
 
@@ -82,13 +92,15 @@ After setup the phone can stay locked in a pocket.
 |---|---|---|
 | `hub/` | Python hub, dashboard, simulator, tests | the main machine (macOS or Windows) |
 | `ios/` | AuraBridge, the iPhone app | each tester's iPhone; built on a Mac |
-| `docs/` | setup, protocol, status, decisions | — |
+| `robots/` | robot facts, Freenove firmware changes, ROS 2 workspace | the Ubuntu VM; firmware on the robots |
+| `docs/` | setup, protocol, robots, status, decisions | — |
 
 ## Start here
 
 1. Run the hub: [docs/hub.md](docs/hub.md)
 2. Build the iPhone app: [docs/ios.md](docs/ios.md)
 3. Two people, one hub: [docs/testbeds.md](docs/testbeds.md)
+4. Robots: [docs/robots.md](docs/robots.md)
 
 What was measured and what is untested: [docs/status.md](docs/status.md). Why things are built this way: [docs/decisions.md](docs/decisions.md).
 Coding agents: read [AGENTS.md](AGENTS.md) first.

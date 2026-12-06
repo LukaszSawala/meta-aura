@@ -13,7 +13,9 @@ How Lukasz wants it built:
 
 - **Proper methods, not shortcuts.** Goal reaching uses a real motion planner with obstacle avoidance, not hand-tuned turns.
 - **Best available sensor for each job.** If the iPhone's LiDAR maps the apartment better than the car's lidar, use it, after a test shows it (R8).
-- **The apartment changes.** Furniture moves; maps and localization must cope with that.
+- **The apartment changes.** The layout stays (walls, kitchen); objects move often (chairs, boxes, a ball). Robots must adapt live, without a new scan for every change: the scan is the fixed layout, and what moves is sensed and updated by the robots. The drone helps but cannot see everything.
+- **Evidence before change.** Build a working bare-bones system with defaults first (D21), then tune each part. Change a part only when repeated tests under recorded conditions show the problem.
+- **Professional, current methods.** Pick today's best maintained method for each job, not the simplest one that works; a result should hold up as a demo.
 - **Learning first.** Each step should be understood, not only working.
 - **Discussion before decisions.** Agents put major choices under Open questions with options and evidence; Lukasz decides; the choice then moves to decisions.md. Do not install, flash or restructure on an open question.
 
@@ -60,7 +62,8 @@ Solid lines work today; dashed ones are planned.
 | `ROS_DOMAIN_ID` | 20, set in `~/.bashrc` and printed by every new shell |
 | Agent | `sh ~/start_agent_computer.sh`: Docker image `microros/micro-ros-agent:humble`, UDP 8090 |
 | Teleop used so far | Yahboom's `ros2 run yahboomcar_ctrl yahboom_keyboard` (shell history); `teleop_twist_keyboard` 2.3.2 is also installed |
-| ROS apt source | `mirrors.tuna.tsinghua.edu.cn/ros2`; `apt-get update` rejects it with `EXPKEYSIG F42ED6FBAB17C654`, so new ROS packages do not install until the key is renewed |
+| ROS apt source | `packages.ros.org/ros2/ubuntu` with key `F42ED6FBAB17C654`, valid until 2030-06-01 (read 2026-12-07). Yahboom's image used `mirrors.tuna.tsinghua.edu.cn/ros2` with the expired key |
+| Gazebo | Fortress (`ignition-gazebo6` 6.18.0) with `ros-humble-ros-gz`, installed 2026-12-07; Yahboom's image also has Gazebo Classic 11 |
 
 ## Roadmap
 
@@ -69,7 +72,7 @@ Solid lines work today; dashed ones are planned.
 | 1 | Yahboom teleop from the VM | works (status.md, 2026-12-06) |
 | 2 | Freenove on the ROS graph: firmware timeout, serial bridge, teleop | not started (R5, R6) |
 | 3 | apartment scan with the iPhone; robot lidar map; compare them | starting (R7, R8) |
-| 4 | simulation of the Yahboom car in the scanned apartment | not started (O3) |
+| 4 | simulation of the Yahboom car in the scanned apartment | works: `aura_sim`, same topics and frames as the car (status.md, 2026-12-07) |
 | 5 | localization and goal reaching with a motion planner | not started |
 | 6 | robots on the hub dashboard; glasses commands ("drive to where I look") | not started (O1, O2) |
 | 7 | drone; multi-robot tasks | later |
@@ -82,8 +85,7 @@ Each lists the options known so far. None is decided.
 |---|---|---|---|
 | O1 | How do the hub (Windows) and ROS (VM) talk? | not researched yet | stage 6 |
 | O2 | One command path for every input (keyboard, dashboard, glasses gestures, voice)? | proposed 2026-12-02: each robot takes velocity on its own topic and goals through the navigation stack; one arbiter picks the active input and stops the robot when that input goes silent. Topic names and namespaces not chosen | stage 6; affects stage 2 topic names |
-| O3 | Which simulator, and where does it run? | Yahboom ships none (robot README). Gazebo Classic reached end of life in January 2025; Humble pairs with Gazebo Fortress. The VM may not use the RTX 4080 well: measure (R9) before choosing VM, WSL2 or dual boot. Reference: a ROS 2 Humble + Gazebo Fortress simulator for Yahboom's ROSMASTER X3 (GitHub topic `udesa`) | stage 4 |
-| O4 | How is the apartment scanned, and in what format is it kept? | first scan with the RTAB-Map iOS app (open source; live loop closure; exports PLY/OBJ and an `rtabmap_ros` database; multi-session). Keep raw data as the master copy; generate per-robot products from it (Gazebo world, 2D map at lidar height, later 3D for the drone). A custom app (fork RTAB-Map's, or own Swift on ARKit) only after the first scan shows what is missing; a free Apple team means weekly reinstalls (D2) | stages 3–4 |
+| O4 | How is the apartment scanned, and in what format is it kept? | first scan with the RTAB-Map iOS app (open source; live loop closure; exports PLY/OBJ and an `rtabmap_ros` database; multi-session). Keep raw data as the master copy; generate per-robot products from it (Gazebo world, 2D map at lidar height, later 3D for the drone). A custom app (fork RTAB-Map's, or own Swift on ARKit) only after the first scan shows what is missing; a free Apple team means weekly reinstalls (D2) Next scan: windows come out as holes with visual artifacts (2026-12-07 scan); a way to model them properly is still open | stages 3–4 |
 | O5 | Does the car localize on a map from the phone scan as well as on its own lidar map? | the phone records only surfaces it sees from hand height; the lidar scans one plane near the floor (height to record). Test it (R8) | stage 5 |
 | O6 | Freenove wireless link | nRF24: reflash the RF remote (if the kit has one) as a USB radio for the VM. Or BLE: pass a Bluetooth adapter into the VM and talk to the BT05/JDY-33 module | stage 2 |
 | O7 | How does the Freenove know where it is? | it has no encoders or IMU (robot README). Options not researched | stage 5 for the Freenove |

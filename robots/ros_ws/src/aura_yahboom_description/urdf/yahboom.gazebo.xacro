@@ -1,0 +1,82 @@
+<?xml version="1.0"?>
+<!-- Gazebo Fortress plugins. Topic names, frames and rates copy the real car (robots/yahboom/README.md, Topics),
+     so the same nodes run on the car and in simulation. -->
+<robot xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <gazebo>
+    <!-- Four-wheel skid steer as a diff drive with two joints per side. The real car's odometry uses
+         the track from the floor calibration drive; until then, the CAD track 0.135 m. -->
+    <plugin filename="ignition-gazebo-diff-drive-system" name="ignition::gazebo::systems::DiffDrive">
+      <left_joint>zq_Joint</left_joint>
+      <left_joint>zh_Joint</left_joint>
+      <right_joint>yq_Joint</right_joint>
+      <right_joint>yh_Joint</right_joint>
+      <wheel_separation>0.135</wheel_separation>
+      <wheel_radius>0.024</wheel_radius>
+      <topic>cmd_vel</topic>
+      <odom_topic>odom_raw</odom_topic>
+      <frame_id>odom_frame</frame_id>
+      <child_frame_id>base_footprint</child_frame_id>
+      <odom_publish_frequency>11</odom_publish_frequency>
+      <!-- the real car publishes no TF; the sim's TF goes to a topic nobody bridges -->
+      <tf_topic>sim/tf_unused</tf_topic>
+    </plugin>
+    <plugin filename="ignition-gazebo-joint-state-publisher-system" name="ignition::gazebo::systems::JointStatePublisher">
+      <topic>joint_states</topic>
+    </plugin>
+  </gazebo>
+
+  <gazebo reference="laser_frame">
+    <!-- 360 beams, 1 deg apart from -pi, 0.12-8 m, 12 Hz: as /scan reports on the real car (2026-12-06).
+         Noise: MS200 typical accuracy +-10 mm below 2 m (Orbbec product page, read 2026-12-07). -->
+    <sensor name="lidar" type="gpu_lidar">
+      <topic>scan</topic>
+      <ignition_frame_id>laser_frame</ignition_frame_id>
+      <update_rate>12</update_rate>
+      <always_on>true</always_on>
+      <lidar>
+        <scan>
+          <horizontal>
+            <samples>360</samples>
+            <resolution>1</resolution>
+            <min_angle>-3.14159265</min_angle>
+            <max_angle>3.12413936</max_angle>
+          </horizontal>
+          <vertical>
+            <samples>1</samples>
+            <min_angle>0</min_angle>
+            <max_angle>0</max_angle>
+          </vertical>
+        </scan>
+        <range>
+          <min>0.12</min>
+          <max>8.0</max>
+          <resolution>0.01</resolution>
+        </range>
+        <noise>
+          <type>gaussian</type>
+          <mean>0</mean>
+          <stddev>0.01</stddev>
+        </noise>
+      </lidar>
+    </sensor>
+  </gazebo>
+
+  <gazebo reference="imu_frame">
+    <!-- 25 Hz (real: 24.4). Gyro noise: 0.0005 rad/s measured at rest (status.md 2026-12-07).
+         The real gyro's fixed offset is not simulated yet. -->
+    <sensor name="imu" type="imu">
+      <topic>imu</topic>
+      <ignition_frame_id>imu_frame</ignition_frame_id>
+      <update_rate>25</update_rate>
+      <always_on>true</always_on>
+      <imu>
+        <angular_velocity>
+          <x><noise type="gaussian"><mean>0</mean><stddev>0.0005</stddev></noise></x>
+          <y><noise type="gaussian"><mean>0</mean><stddev>0.0005</stddev></noise></y>
+          <z><noise type="gaussian"><mean>0</mean><stddev>0.0005</stddev></noise></z>
+        </angular_velocity>
+      </imu>
+    </sensor>
+  </gazebo>
+</robot>

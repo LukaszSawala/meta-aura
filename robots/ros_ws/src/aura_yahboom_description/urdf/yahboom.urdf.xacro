@@ -1,0 +1,144 @@
+<?xml version="1.0"?>
+<!-- Yahboom ESP32 micro-ROS car. Geometry, inertial origins and meshes from Yahboom's MicroROS.urdf
+     (robots/yahboom/vendor/.../yahboomcar_description/urdf/MicroROS.urdf); changes listed in this package's README. -->
+<robot name="yahboom" xmlns:xacro="http://www.ros.org/wiki/xacro">
+
+  <xacro:arg name="sim" default="false"/>
+
+  <!-- CAD masses sum to 0.3555 kg; the car weighs ~0.850 kg with battery (robots/yahboom/README.md).
+       Scaling every mass and inertia by the same factor keeps Yahboom's mass distribution. -->
+  <xacro:property name="k" value="${0.850 / 0.3555}"/>
+  <xacro:property name="wheel_r" value="0.024"/>
+  <xacro:property name="wheel_w" value="0.0215"/>
+  <!-- base_link sits wheel radius + axle offset above the floor -->
+  <xacro:property name="base_z" value="${wheel_r + 0.02125}"/>
+  <xacro:property name="mesh" value="package://aura_yahboom_description/meshes"/>
+
+  <xacro:macro name="inertial" params="xyz m ixx ixy ixz iyy iyz izz">
+    <inertial>
+      <origin xyz="${xyz}" rpy="0 0 0"/>
+      <mass value="${m*k}"/>
+      <inertia ixx="${ixx*k}" ixy="${ixy*k}" ixz="${ixz*k}" iyy="${iyy*k}" iyz="${iyz*k}" izz="${izz*k}"/>
+    </inertial>
+  </xacro:macro>
+
+  <xacro:macro name="visual_mesh" params="file rgba">
+    <visual>
+      <geometry><mesh filename="${mesh}/${file}"/></geometry>
+      <material name="${file}"><color rgba="${rgba}"/></material>
+    </visual>
+  </xacro:macro>
+
+  <link name="base_footprint"/>
+
+  <joint name="base_joint" type="fixed">
+    <parent link="base_footprint"/>
+    <child link="base_link"/>
+    <origin xyz="0 0 ${base_z}" rpy="0 0 0"/>
+  </joint>
+
+  <link name="base_link">
+    <xacro:inertial xyz="-0.0038187037800903 -0.000532399212617988 -0.00668209865413972" m="0.222555109690442"
+      ixx="0.000160582675692647" ixy="-8.18530574494391E-07" ixz="-2.74575507729664E-06"
+      iyy="0.000176217109527607" iyz="1.64721285063183E-07" izz="0.000302441932451338"/>
+    <xacro:visual_mesh file="base_link.STL" rgba="1 1 1 1"/>
+    <!-- Box inside the mesh's bounds (x -0.081..0.085, z -0.035..0.043), narrowed to clear the wheels -->
+    <collision>
+      <origin xyz="0.002 0 0.004" rpy="0 0 0"/>
+      <geometry><box size="0.165 0.105 0.077"/></geometry>
+    </collision>
+  </link>
+
+  <!-- Wheels: zq = left front, yq = right front, zh = left rear, yh = right rear (Yahboom's pinyin names).
+       All axes are +y so a positive joint velocity drives forward on both sides (Yahboom's right wheels use -y). -->
+  <xacro:macro name="wheel" params="name x y cy comy">
+    <link name="${name}_Link">
+      <xacro:inertial xyz="0 ${comy} 0" m="0.0141019726"
+        ixx="2.6633e-06" ixy="0" ixz="0" iyy="4.6848091088e-06" iyz="0" izz="2.6643e-06"/>
+      <xacro:visual_mesh file="${name}_Link.STL" rgba="0.647 0.620 0.588 1"/>
+      <collision>
+        <origin xyz="0 ${cy} 0" rpy="${pi/2} 0 0"/>
+        <geometry><cylinder radius="${wheel_r}" length="${wheel_w}"/></geometry>
+      </collision>
+    </link>
+    <joint name="${name}_Joint" type="continuous">
+      <parent link="base_link"/>
+      <child link="${name}_Link"/>
+      <origin xyz="${x} ${y} -0.02125" rpy="0 0 0"/>
+      <axis xyz="0 1 0"/>
+    </joint>
+    <gazebo reference="${name}_Link">
+      <mu1>1.0</mu1>
+      <mu2>1.0</mu2>
+    </gazebo>
+  </xacro:macro>
+
+  <!-- cy: wheel mesh centre along y (mesh spans y -0.0125..0.009 on the left); comy: Yahboom's centre of mass.
+       The four CAD wheel inertias differ below 0.1 %, so all wheels share one, without the ~1e-10 products. -->
+  <xacro:wheel name="zq" x="0.0455" y="0.0675" cy="-0.00175" comy="0.0015086"/>
+  <xacro:wheel name="yq" x="0.0455" y="-0.0675" cy="0.00175" comy="-0.0015086"/>
+  <xacro:wheel name="zh" x="-0.0495" y="0.0675" cy="-0.00175" comy="0.0015086"/>
+  <xacro:wheel name="yh" x="-0.0495" y="-0.0675" cy="0.00175" comy="-0.0015086"/>
+
+  <!-- imu_frame and laser_frame: the frame names the car stamps on /imu and /scan (Yahboom's URDF: imu_Link, radar_Link) -->
+  <link name="imu_frame">
+    <xacro:inertial xyz="-0.0316761324986627 0.00132159782250217 -0.000479349648167576" m="0.0132101454078263"
+      ixx="2.09255982058915E-06" ixy="-1.5860144299643E-08" ixz="-3.27485068549135E-10"
+      iyy="4.73790359695282E-06" iyz="-2.29375131893769E-10" izz="6.79434472621533E-06"/>
+    <xacro:visual_mesh file="imu_Link.STL" rgba="0.149 0.149 0.149 1"/>
+  </link>
+  <joint name="imu_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="imu_frame"/>
+    <origin xyz="-0.002999 -0.0030001 0.031701" rpy="0 0 0"/>
+  </joint>
+
+  <link name="laser_frame">
+    <xacro:inertial xyz="2.50028066700073E-05 9.8943368066196E-05 -0.0175251744352531" m="0.0384696758414604"
+      ixx="8.81880784590578E-06" ixy="-1.66165059019566E-07" ixz="-1.11024960466139E-07"
+      iyy="1.44967275960782E-05" iyz="-3.88415222298422E-08" izz="2.24335777017028E-05"/>
+    <xacro:visual_mesh file="radar_Link.STL" rgba="0.180 0.180 0.180 1"/>
+    <!-- lidar housing: mesh spans z -0.033..0 below this frame -->
+    <collision>
+      <origin xyz="0 0 -0.0165" rpy="0 0 0"/>
+      <geometry><cylinder radius="0.019" length="0.033"/></geometry>
+    </collision>
+  </link>
+  <joint name="laser_joint" type="fixed">
+    <parent link="base_link"/>
+    <child link="laser_frame"/>
+    <origin xyz="0 0 0.078933557468359" rpy="0 0 0"/>
+  </joint>
+
+  <!-- Servo mount S1 (pan, jq1) and S2 (tilt, jq2); /servo_s1, /servo_s2 on the real car -->
+  <link name="jq1_Link">
+    <xacro:inertial xyz="0.0110585433790032 -0.00605208841063553 0.015781881952638" m="0.0115074341427154"
+      ixx="1.61581689683415E-06" ixy="1.00926034806027E-09" ixz="-2.6905085628935E-07"
+      iyy="9.62368700578607E-07" iyz="7.36350494885753E-09" izz="1.35577194148353E-06"/>
+    <xacro:visual_mesh file="jq1_Link.STL" rgba="0.776 0.757 0.737 1"/>
+  </link>
+  <joint name="jq1_Joint" type="revolute">
+    <parent link="base_link"/>
+    <child link="jq1_Link"/>
+    <origin xyz="0.064 0 0.014" rpy="0 0 0"/>
+    <axis xyz="0 0 1"/>
+    <limit lower="-1.57" upper="1.57" effort="1" velocity="3"/>
+  </joint>
+  <link name="jq2_Link">
+    <xacro:inertial xyz="0.0135058163511177 0.000857671482029795 0.00288177408889561" m="0.0133313425901211"
+      ixx="1.96303534926057E-06" ixy="3.68224074620386E-09" ixz="2.60821852145315E-07"
+      iyy="1.5250310537691E-06" iyz="5.421881574463E-09" izz="1.9926579435283E-06"/>
+    <xacro:visual_mesh file="jq2_Link.STL" rgba="0.298 0.298 0.298 1"/>
+  </link>
+  <joint name="jq2_Joint" type="revolute">
+    <parent link="jq1_Link"/>
+    <child link="jq2_Link"/>
+    <origin xyz="0.016864 8.4892E-05 0.023959" rpy="0 0 0"/>
+    <axis xyz="0.0037845 -0.99999 0"/>
+    <limit lower="-1.57" upper="1.57" effort="1" velocity="3"/>
+  </joint>
+
+  <xacro:if value="$(arg sim)">
+    <xacro:include filename="$(find aura_yahboom_description)/urdf/yahboom.gazebo.xacro"/>
+  </xacro:if>
+</robot>

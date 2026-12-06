@@ -110,3 +110,7 @@ Coding agents: read [AGENTS.md](AGENTS.md) first.
 Built on Meta's [Wearables Device Access Toolkit for iOS](https://github.com/meta/meta-wearables-dat-ios) (DAT SDK).
 The app's session, stream, photo and microphone handling follows Meta's `CameraAccess` sample from that repository.
 Using the SDK requires accepting the [Meta Wearables Developer Terms](https://wearables.developer.meta.com/terms).
+
+## License
+
+MIT ([LICENSE](LICENSE)), for our own code. Not covered: Yahboom's code in `robots/yahboom/vendor/` and `robots/yahboom/tools/config_robot.py` (Yahboom's script; only its `__main__` is ours), which Yahboom ships without a license, and Meta's DAT SDK, under Meta's terms above.

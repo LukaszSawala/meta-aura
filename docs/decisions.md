@@ -109,3 +109,25 @@ Each entry: the choice, the evidence, and what would reverse it.
 - Order: (1) model + wheel odometry, measured on the floor; (2) add IMU fusion and measure again; (3) SLAM. Each step's gain is measured before the next.
 - Alex Gomez's MIT-licensed code for this car (https://github.com/alexandergmzx/yahboomcar-ros2) is reused where it fits, with credit (Lukasz, 2026-12-07); claims from it are tested on our car first (robots/yahboom/README.md).
 - Reverse if a maintained community package for this car turns out more accurate than ours on the same tests.
+
+## D19 Simulation: Gazebo Fortress in the VM, a 3D world from the apartment scan
+
+- Decided by Lukasz, 2026-12-07 (was O3 and O9): the world is the scan's 3D mesh, not walls raised from a 2D map ("2D is half baked"). The misplaced first room (nodes 1–152, a half scan of the dark room) is left out; that room stays half mapped until the next scan.
+- Fortress because it is the Gazebo release Humble supports (D20); Gazebo Classic reached end of life in January 2025.
+- The scan database is the master copy; the mesh is generated from it into `robots/data/` and not committed (rule 7).
+
+## D20 Stay on ROS 2 Humble for now; migrate later
+
+- Decided by Lukasz, 2026-12-07 (was O10): most projects and tutorials still use Humble. Humble reaches end of life in May 2027; Jazzy is supported to 2029, Lyrical to 2031 (eol.wiki, read 2026-12-07).
+- Migration is planned work, not a rewrite: packages avoid Humble-only APIs where an alternative exists, and the migration steps get written down before we switch.
+
+## D21 A working bare-bones system first, then tune each part on evidence
+
+- Decided by Lukasz, 2026-12-07 (was O11): start with defaults (Nav2's default localiser, planner and controller; Yahboom's firmware) and note what to improve as a to-do. Change a part only when repeated tests show the problem, not after one short run.
+- Yahboom's firmware stays. Its faults are handled on the VM where possible, e.g. a node that sends zero velocity when commands stop (the car has none, status.md 2026-12-07). Our own firmware only if a VM-side fix cannot do the job.
+- First floor drive (status.md, 2026-12-07) is one run: the turn asymmetry and the odometry error need repeats under recorded conditions before anything is tuned. The gyro offset was read twice (0.525 rad/s on z, noise 0.0005) and is still to confirm across power cycles and temperature.
+
+## D22 MIT license for our code
+
+- Decided by Lukasz, 2026-12-07. `LICENSE` at the repository root; every `aura_*` package declares MIT.
+- Yahboom's files (`robots/yahboom/vendor/`, `robots/yahboom/tools/config_robot.py`) declare no license and stay outside it (README, License); Alex Gomez's MIT code keeps his copyright line where we copy it.

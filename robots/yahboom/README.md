@@ -71,7 +71,7 @@ The car publishes no TF (`view_frames`: "No tf data received", 2026-12-06). Yahb
 | `base_link` → `imu_frame` | static, (−0.003, −0.003, 0.032) m | `yahboomcar_bringup` launch |
 | `base_link` → `laser_frame` | static, (−0.0046, 0, 0.094) m; only in the mapping launches | `yahboomcar_nav/launch/map_gmapping_launch.py`, `map_cartographer_launch.py` |
 
-The URDF's sensor links are `imu_Link` and `radar_Link`, not the `imu_frame` and `laser_frame` the car stamps. Yahboom adds the static links above instead, so the URDF's own sensor links go unused. We build our own tree instead (decisions.md, D18).
+The URDF's sensor links are `imu_Link` and `radar_Link`, not the `imu_frame` and `laser_frame` the car stamps. Yahboom adds the static links above instead, so the URDF's own sensor links go unused. Our tree (D18) comes from `aura_yahboom_description` and `aura_yahboom_bringup` (`robots/ros_ws/src/`): `odom` → `base_footprint` → `base_link` → `laser_frame`, `imu_frame`, with the frame names the car stamps.
 
 ## Vendor workspace
 
@@ -87,7 +87,7 @@ Yahboom's packages declare no license (`<license>TODO: License declaration</lice
 
 ## Simulation
 
-Yahboom ships no Gazebo package for this car. Their Gazebo lesson (ROS 2 basics course, lesson 22) spawns a generic box in Gazebo Classic. A simulated car is our work; see [docs/robots.md](../../docs/robots.md), open question O3.
+Yahboom ships no Gazebo package for this car. Their Gazebo lesson (ROS 2 basics course, lesson 22) spawns a generic box in Gazebo Classic. A simulated car is our work: Gazebo Fortress with a 3D world from the apartment scan (decisions.md, D19).
 
 ## Community work on this car
 
@@ -101,31 +101,42 @@ Read 2026-12-07. No widely used implementation exists (GitHub repositories with 
 | Claim | Value | Claimed by | How we check it |
 |---|---|---|---|
 | Track, wheelbase | 0.135 m, 0.095 m (URDF wheel joints) | both | ruler |
-| Wheel radius | 0.024 m (STL bounding box; "measure it, the wheel looks bigger") | anghelloerr | calipers |
+| Wheel radius | 0.024 m (STL bounding box; "measure it, the wheel looks bigger") | anghelloerr | ~48 mm diameter measured: agrees |
 | `base_footprint` → `base_link` | 0.050 m in Yahboom's launch; 0.045 m if r = 0.024 (wheels would float 5 mm) | anghelloerr | from the measured wheel radius |
 | Kinematic constant `ROBOT_APB` | 0.115 m = half track + half wheelbase | anghelloerr | the float 0.115 occurs once in our V2.1.0 image (2026-12-07); its use is not shown |
 | Encoder | 13 lines × 4 × 1:20 = 1040 counts per wheel turn; PID every 10 ms | anghelloerr | not observable from ROS; untested |
 | Mass | URDF 0.355 kg is CAD default density, not real | anghelloerr | kitchen scale |
 | Drive | 4-wheel skid-steer: turns slip, so effective track is wider than 0.135 m | both | floor calibration drive |
-| `/odom_raw` speed | commanded 0.15 m/s read 0.170 m/s (~13 % high) | alexandergmzx | on a stand: command, read `/odom_raw` |
-| No command timeout | the car keeps the last `/cmd_vel` indefinitely; a crashed teleop leaves it driving | alexandergmzx ("measured three ways") | on a stand: one command, watch whether the wheels keep turning |
-| Gyro fault | the gyro intermittently reads exactly 0 while turning | alexandergmzx | on a stand: turn, read `/imu` |
+| `/odom_raw` speed | commanded 0.15 m/s read 0.170 m/s (~13 % high) | alexandergmzx | at 0.10 m/s on the floor: odometry 0 to +8 % over 0.08–0.20 m against the lidar (status.md 2026-12-07); longer runs needed |
+| No command timeout | the car keeps the last `/cmd_vel` indefinitely; a crashed teleop leaves it driving | alexandergmzx ("measured three ways") | **confirmed** 2026-12-07: one command, then 1.5 s of silence, the car kept driving |
+| Gyro fault | the gyro intermittently reads exactly 0 while turning | alexandergmzx | not seen: 0 of 340 samples in two turns (2026-12-07). Instead: a fixed gyro offset of 0.525 rad/s on z at rest, never removed by the firmware |
 | Yahboom's EKF | trusts the wheels: 2239 mm phantom travel on a stand vs 6 mm with their corrected config | alexandergmzx | when we add IMU fusion (D18, step 2) |
 
-Until the stand test says otherwise, treat the car as having no command timeout: stop it by publishing zero, or switch it off.
+The car has no command timeout (confirmed 2026-12-07): stop it by publishing zero, or switch it off.
 
 We reuse Alex's code where it fits (MIT; keep his copyright line in each copied file and name him in the package README).
 
-## Still to measure on this car
+## Measured on this car (2026-12-07)
 
-Nothing here moves the car:
-- calipers: diameter of all four wheels
-- ruler: track (left–right wheel centres), wheelbase (front–rear axles), lidar scan-plane height above the floor
-- kitchen scale: the whole car with battery
-- lidar's forward direction: a box 0.5 m straight ahead, `ros2 topic echo /scan --once`, the index of the shortest range
+Lukasz's estimates with ruler and kitchen scale; the lidar checks are from `/scan` (median of 20 scans).
+
+| Item | Measured | CAD (URDF) | Used in our model |
+|---|---|---|---|
+| Wheel diameter | ~48 mm | 48 mm (mesh) | 48 mm |
+| Track | ~130 mm | 135 mm | 135 mm; odometry uses the value from the floor calibration drive |
+| Wheelbase | ~99 mm | 95 mm | 95 mm |
+| Lidar height above the floor | ~115 mm | 124 mm (0.079 m above `base_link`, which sits 45 mm up) | 124 mm. Yahboom's static link (0.094 m above `base_link`, 139–144 mm) is ruled out |
+| Mass with battery | ~850 g | 355 g (CAD default density) | 850 g, every link's mass and inertia × 2.39 |
+| `base_link` above the floor | — | 0.024 wheel radius + 0.02125 axle offset = 45 mm | 45 mm (Yahboom's launch uses 50 mm: wheels float 5 mm) |
+| Lidar 0° | box straight ahead: −11° to +5°, centre −3° | — | forward |
+| Lidar angle direction | box on the left: +80° to +100° | — | counter-clockwise (ROS convention); no rotation or mirroring |
+| Lidar self-occlusion | returns at 0.10–0.14 m around −166° (behind, right), at or below `range_min` 0.12 m | — | ignored by `range_min` |
+
+CAD wins for rigid geometry because it comes from Yahboom's design files; the estimates only rule out gross errors. No community repo has physical measurements; both use these CAD values.
+
+## Still to measure on this car
 
 On a stand, wheels off the floor (moves the wheels):
 - one `/cmd_vel` message at 0.15 m/s: do the wheels stop by themselves? Compare `/odom_raw` with the command; repeat at 0.3 m/s and while turning, checking `/imu` angular z for exact zeros
 
 On the floor: the odometry calibration drive (Alex's `docs/odometry-calibration.md`: a 2 m square, 5 times each way, needs 3 × 3 m clear).
-
